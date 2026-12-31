@@ -109,7 +109,7 @@ function App() {
 
   const nav = [
     { label: 'Dashboard', icon: LayoutDashboard }, { label: 'Portfolio analysis', icon: PieChart },
-    { label: 'Proposal builder', icon: FileText }, { label: 'Excel export', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
+    { label: 'AI second brain', icon: Sparkles }, { label: 'Proposal builder', icon: FileText }, { label: 'Excel export', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
     { label: 'CRM follow-ups', icon: Users }, { label: 'Future integration', icon: Link2 },
   ]
   const go = (next: string) => { setPage(next); setMobileOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -129,6 +129,7 @@ function App() {
       <div className="page-wrap">
         {page === 'Dashboard' && <Dashboard go={go} clientList={clientList} setSelectedClient={setSelectedClient} toast={toast} />}
         {page === 'Portfolio analysis' && <Analysis client={selectedClient} clientList={clientList} onSelectClient={setSelectedClient} onAddClient={client => { setClientList(previous => [...previous, client]); setSelectedClient(client) }} go={go} />}
+        {page === 'AI second brain' && <SecondBrain client={selectedClient} clientList={clientList} onSelectClient={setSelectedClient} onAddClient={client => { setClientList(previous => [...previous, client]); setSelectedClient(client) }} go={go} toast={toast} />}
         {page === 'Proposal builder' && <ProposalBuilder ready={proposalsReady} setReady={setProposalsReady} proposal={proposal} setProposal={setProposal} approved={approved} setApproved={setApproved} toast={toast} current={current} />}
         {page === 'Excel export' && <ExcelExporter toast={toast} />}
         {page === 'Marketing assistant' && <Marketing generated={marketing} setGenerated={setMarketing} toast={toast} />}
@@ -151,6 +152,43 @@ function Dashboard({ go, clientList, setSelectedClient, toast }: { go: (s:string
 }
 function Metric({ label, value, foot, icon: Icon, tone }: { label:string; value:string; foot:string; icon:React.ElementType; tone:string }) { return <div className="metric card"><div className={`metric-icon ${tone}`}><Icon size={18}/></div><span>{label}</span><strong>{value}</strong><small>{foot}</small></div> }
 function ActivityItem({icon:Icon,tone,text,by,time}:{icon:React.ElementType;tone:string;text:string;by:string;time:string}) { return <div className="activity-item"><div className={`activity-icon ${tone}`}><Icon size={15}/></div><div><b>{text}</b><span>{by}</span></div><time>{time}</time></div> }
+
+type AgentMessage = { role: 'user' | 'agent'; text: string; action?: string }
+function SecondBrain({ client, clientList, onSelectClient, onAddClient, go, toast }: { client: Client; clientList: Client[]; onSelectClient: (client: Client) => void; onAddClient: (client: Client) => void; go: (page: string) => void; toast: (message: string) => void }) {
+  const [command, setCommand] = useState('')
+  const [messages, setMessages] = useState<AgentMessage[]>([{ role: 'agent', text: 'I’m ready. Tell me what you want to get done across your client book.', action: 'Try: “Open Melissa Tan’s portfolio analysis”' }])
+  const send = (value = command) => {
+    const request = value.trim()
+    if (!request) return
+    const lower = request.toLowerCase()
+    const match = clientList.find(item => lower.includes(item.name.toLowerCase()))
+    let response = 'I can help with client selection, portfolio analysis, Excel exports, proposals and follow-ups. Try asking me to open a client analysis or export a client workbook.'
+    let action = 'No action taken'
+    if (match && (lower.includes('open') || lower.includes('show') || lower.includes('analyse') || lower.includes('analyze') || lower.includes('select'))) {
+      onSelectClient(match); go('Portfolio analysis'); response = `I found ${match.name} and opened their portfolio analysis. I’ll keep the work focused on this client until you switch.`; action = `Opened ${match.name} analysis`
+    } else if (match && (lower.includes('export') || lower.includes('excel') || lower.includes('workbook'))) {
+      onSelectClient(match); go('Portfolio analysis'); response = `I selected ${match.name} and opened the client analysis. Use “Export client analysis” to generate the Excel workbook after reviewing the figures.`; action = `Prepared ${match.name} for Excel export`
+    } else if (lower.includes('add client') || lower.includes('new client')) {
+      const nameMatch = request.match(/(?:add|new) client\s+([a-z][a-z .'-]{2,})/i)
+      const name = nameMatch?.[1]?.trim() || 'New client'
+      const initials = name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()
+      const newClient: Client = { id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, name, initials, age: 40, risk: 'Moderate', value: 0, review: 'New client', warning: true, color: '#e8e7ff', lastMeeting: 'Not recorded', nextFollowUp: 'Not scheduled' }
+      onAddClient(newClient); go('Portfolio analysis'); response = `I created ${name} as a new client record with a Moderate risk profile. Add holdings and goals next.`; action = `Created ${name}`
+    } else if (lower.includes('follow') || lower.includes('crm')) {
+      go('CRM follow-ups'); response = 'I opened the CRM queue so you can review overdue tasks and record the next meeting summary.'; action = 'Opened CRM follow-ups'
+    } else if (lower.includes('proposal')) {
+      go('Proposal builder'); response = `I opened the proposal builder for ${client.name}. Generate the three options when you’re ready to compare them.`; action = 'Opened proposal builder'
+    }
+    setMessages(previous => [...previous, { role: 'user', text: request }, { role: 'agent', text: response, action }])
+    setCommand('')
+    toast(action)
+  }
+  const examples = ['Open Melissa Tan’s analysis', 'Prepare Jason Lim for Excel export', 'Add client Daniel Wong', 'Show my CRM follow-ups']
+  return <><PageTitle eyebrow="Your adviser copilot" title="AI second brain" desc="A focused command centre for the work between client conversations." action={<span className="pill mint"><Sparkles size={14}/>Local demo agent</span>} />
+    <div className="agent-hero card"><div className="agent-orb"><Sparkles size={24}/></div><div><h2>Tell me the outcome. I’ll organise the next step.</h2><p>I can help you move from a client request to an analysis, proposal, follow-up or Excel export. You remain in control before anything is shared.</p></div><div className="agent-state"><span></span><b>Ready</b><small>Working locally</small></div></div>
+    <div className="agent-layout"><section className="agent-chat card"><div className="section-head"><div><h3>Workbench conversation</h3><p>Ask in plain language</p></div><span className="pill gray"><LockKeyhole size={13}/>No external data</span></div><div className="message-list">{messages.map((message, index) => <div className={`agent-message ${message.role}`} key={`${message.role}-${index}`}><div className="message-avatar">{message.role === 'agent' ? <Sparkles size={14}/> : 'AL'}</div><div><p>{message.text}</p>{message.action && <span className="action-chip"><CheckCircle2 size={12}/>{message.action}</span>}</div></div>)}</div><div className="command-box"><textarea value={command} onChange={event => setCommand(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }} placeholder="e.g. Open Priya Nair’s analysis and help me prepare for the meeting" /><button className="button primary" onClick={() => send()}><Send size={16}/>Ask agent</button></div><div className="suggested-commands"><span>Suggested</span>{examples.map(example => <button key={example} onClick={() => send(example)}>{example}</button>)}</div></section><aside className="agent-side"><div className="card"><div className="section-head"><div><h3>What I can do</h3><p>Safe, practical actions</p></div><ShieldCheck size={19} className="muted"/></div><div className="capability"><PieChart size={16}/><span><b>Find the right client</b><small>Switch the active analysis context</small></span></div><div className="capability"><FileSpreadsheet size={16}/><span><b>Prepare Excel exports</b><small>Open the selected client’s export flow</small></span></div><div className="capability"><Users size={16}/><span><b>Keep CRM moving</b><small>Open follow-ups and meeting actions</small></span></div><div className="capability"><FileText size={16}/><span><b>Build proposals</b><small>Start a review-ready recommendation</small></span></div></div><div className="card agent-context"><div className="section-head"><div><h3>Current context</h3><p>The client I’m working with</p></div></div><div className="context-client"><div className="avatar" style={{background: client.color}}>{client.initials}</div><div><b>{client.name}</b><span>{client.risk} · {money(client.value)}</span></div></div><button className="outline-button full" onClick={() => go('Portfolio analysis')}>Open current analysis <ArrowRight size={15}/></button></div></aside></div>
+  </>
+}
 
 function Analysis({ client, clientList, onSelectClient, onAddClient, go }: { client: Client; clientList: Client[]; onSelectClient: (client: Client) => void; onAddClient: (client: Client) => void; go: (s:string)=>void }) {
   const [tab, setTab] = useState('Overview')
