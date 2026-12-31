@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import * as XLSX from 'xlsx'
 import {
   Activity, AlertTriangle, ArrowRight, BarChart3, Bell, BookOpen, BriefcaseBusiness,
   CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardCheck, Copy, Download,
-  FileText, Filter, Gauge, HelpCircle, LayoutDashboard, Lightbulb, Link2, LockKeyhole,
+  FileSpreadsheet, FileText, Filter, Gauge, HelpCircle, LayoutDashboard, Lightbulb, Link2, LockKeyhole,
   Menu, MessageCircle, MoreHorizontal, PieChart, Plus, Search, Send, Settings2,
   ShieldCheck, Sparkles, Target, Users, WalletCards, X, Zap
 } from 'lucide-react'
@@ -12,6 +13,8 @@ import './styles.css'
 type Severity = 'High' | 'Medium' | 'Low'
 type Client = { id: string; name: string; initials: string; age: number; risk: string; value: number; review: string; warning: boolean; color: string; lastMeeting: string; nextFollowUp: string }
 type Insight = { severity: Severity; title: string; evidence: string; action: string }
+type ImportedHolding = { clientName: string; holding: string; assetClass: string; value: number; currency: string; risk: number; fee: number }
+type ImportedPortfolio = { fileName: string; holdings: ImportedHolding[]; clients: string[]; totalValue: number; weightedFee: number; usdExposure: number; concentration: number }
 
 const clients: Client[] = [
   { id: 'melissa', name: 'Melissa Tan', initials: 'MT', age: 42, risk: 'Moderate', value: 180000, review: 'Due in 12 days', warning: true, color: '#d7f6ea', lastMeeting: '14 May 2024', nextFollowUp: '28 May 2024' },
@@ -44,6 +47,37 @@ type Proposal = (typeof proposals)[keyof typeof proposals]
 const money = (n: number) => new Intl.NumberFormat('en-SG', { style: 'currency', currency: 'SGD', maximumFractionDigits: 0 }).format(n)
 const pct = (n: number) => `${n}%`
 
+const cleanKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const numberValue = (value: unknown) => {
+  if (typeof value === 'number') return value
+  const parsed = Number(String(value ?? '').replace(/[$,SGDUSD\s]/gi, ''))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+const findValue = (row: Record<string, unknown>, aliases: string[]) => {
+  const entry = Object.entries(row).find(([key]) => aliases.includes(cleanKey(key)))
+  return entry?.[1] ?? ''
+}
+const parseExcelFile = async (file: File): Promise<ImportedPortfolio> => {
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+  const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' })
+  const parsed = rows.map(row => ({
+    clientName: String(findValue(row, ['clientname', 'client', 'name']) || 'Unnamed client').trim(),
+    holding: String(findValue(row, ['holding', 'fundname', 'product', 'security']) || '').trim(),
+    assetClass: String(findValue(row, ['assetclass', 'assettype', 'class']) || 'Other').trim(),
+    value: numberValue(findValue(row, ['marketvalue', 'value', 'amount', 'portfolio value'])),
+    currency: String(findValue(row, ['currency', 'ccy']) || 'SGD').trim().toUpperCase(),
+    risk: Math.max(1, Math.min(6, Math.round(numberValue(findValue(row, ['riskrating', 'risk', 'risk score'])) || 3))),
+    fee: numberValue(findValue(row, ['fee', 'annualfee', 'expense ratio']))
+  })).filter(row => row.holding && row.value > 0)
+  if (!parsed.length) throw new Error('No holdings found. Add columns such as Client Name, Holding and Market Value.')
+  const totalValue = parsed.reduce((sum, row) => sum + row.value, 0)
+  const usdExposure = parsed.filter(row => row.currency === 'USD').reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+  const weightedFee = parsed.reduce((sum, row) => sum + row.value * row.fee, 0) / totalValue
+  const largest = [...parsed].sort((a, b) => b.value - a.value).slice(0, 2).reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+  return { fileName: file.name, holdings: parsed, clients: [...new Set(parsed.map(row => row.clientName))], totalValue, weightedFee, usdExposure, concentration: largest }
+}
+
 function App() {
   const [page, setPage] = useState('Dashboard')
   const [selectedClient, setSelectedClient] = useState(clients[0])
@@ -55,10 +89,11 @@ function App() {
   const [summary, setSummary] = useState('')
   const [marketing, setMarketing] = useState(false)
   const [followupAdded, setFollowupAdded] = useState(false)
+  const [importedPortfolio, setImportedPortfolio] = useState<ImportedPortfolio | null>(null)
 
   const nav = [
     { label: 'Dashboard', icon: LayoutDashboard }, { label: 'Portfolio analysis', icon: PieChart },
-    { label: 'Proposal builder', icon: FileText }, { label: 'Marketing assistant', icon: Sparkles },
+    { label: 'Proposal builder', icon: FileText }, { label: 'Excel portfolio', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
     { label: 'CRM follow-ups', icon: Users }, { label: 'Future integration', icon: Link2 },
   ]
   const go = (next: string) => { setPage(next); setMobileOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -79,6 +114,7 @@ function App() {
         {page === 'Dashboard' && <Dashboard go={go} setSelectedClient={setSelectedClient} toast={toast} />}
         {page === 'Portfolio analysis' && <Analysis client={selectedClient} go={go} />}
         {page === 'Proposal builder' && <ProposalBuilder ready={proposalsReady} setReady={setProposalsReady} proposal={proposal} setProposal={setProposal} approved={approved} setApproved={setApproved} toast={toast} current={current} />}
+        {page === 'Excel portfolio' && <ExcelPortfolio imported={importedPortfolio} setImported={setImportedPortfolio} go={go} toast={toast} />}
         {page === 'Marketing assistant' && <Marketing generated={marketing} setGenerated={setMarketing} toast={toast} />}
         {page === 'CRM follow-ups' && <CRM summary={summary} setSummary={setSummary} added={followupAdded} setAdded={setFollowupAdded} toast={toast} />}
         {page === 'Future integration' && <Integration />}
@@ -127,6 +163,56 @@ function CheckRow({label,pass,critical=false}:{label:string;pass:boolean;critica
 function Marketing({generated,setGenerated,toast}:{generated:boolean;setGenerated:(b:boolean)=>void;toast:(s:string)=>void}) { return <><PageTitle eyebrow="Lead assistant" title="Create useful conversations" desc="Generate educational content that earns attention without making promises." action={<span className="pill mint"><Sparkles size={14}/>AI-assisted draft</span>} /><div className="assistant-layout"><section className="card assistant-form"><div className="section-head"><div><h3>Tell us about your audience</h3><p>Keep it specific for a more relevant first draft.</p></div><span className="step">01 / 02</span></div><label>Target audience<input defaultValue="Young professionals building their first investment plan" /></label><div className="form-row"><label>Age range<select defaultValue="25–35"><option>25–35</option><option>36–45</option><option>46–60</option></select></label><label>Communication channel<select defaultValue="LinkedIn"><option>LinkedIn</option><option>WhatsApp</option><option>Email</option></select></label></div><label>Financial concern<textarea defaultValue="I want to invest, but I do not know where to start and worry about market volatility." /></label><div className="form-row"><label>Desired tone<select defaultValue="Warm and educational"><option>Warm and educational</option><option>Clear and concise</option><option>Professional and direct</option></select></label><div></div></div><button className="button primary full" onClick={() => {setGenerated(true);toast('Marketing content generated')}}><Sparkles size={17}/>Generate content</button><small className="form-note"><ShieldCheck size={14}/>Educational language only · no return guarantees</small></section><section className="generated-content">{!generated ? <div className="empty-content card"><Sparkles size={25}/><h3>Your content will appear here</h3><p>Complete the brief and generate a practical, human-sounding set of messages for your next conversation.</p></div> : <><div className="content-tabs"><button className="selected">Social post</button><button>WhatsApp</button><button>Meeting questions</button></div><div className="content-card card"><div className="content-head"><span className="pill purple">LinkedIn draft</span><button className="icon-button" onClick={() => toast('Post copied to clipboard')}><Copy size={16}/></button></div><p>Starting your investing journey can feel overwhelming — especially when every headline sounds urgent.</p><p>A good first step is not chasing the next big idea. It is understanding your goals, time horizon and how much uncertainty you can comfortably live with.</p><p>Build from there, one informed decision at a time. 🌱</p><div className="content-footer"><span><CheckCircle2 size={14}/>Educational · no guarantees</span><span>368 characters</span></div></div><div className="suggestion card"><Lightbulb size={18}/><div><b>Lead qualification summary</b><p>Likely early-stage investor seeking confidence and a simple starting framework. Suggest a discovery call focused on goals, horizon and emergency savings.</p></div></div></>}</section></div></> }
 
 function CRM({summary,setSummary,added,setAdded,toast}:{summary:string;setSummary:(s:string)=>void;added:boolean;setAdded:(b:boolean)=>void;toast:(s:string)=>void}) { return <><PageTitle eyebrow="Client relationship management" title="Follow-ups that keep momentum" desc="A focused view of what needs your attention next." action={<button className="button primary" onClick={() => document.getElementById('meeting-form')?.scrollIntoView({behavior:'smooth'})}><Plus size={17}/>Record meeting</button>} /><div className="crm-stats"><Metric label="Due today" value="3" foot="Needs your attention" icon={CalendarDays} tone="orange"/><Metric label="Overdue" value="2" foot="Follow up today" icon={AlertTriangle} tone="red"/><Metric label="Missing info" value="4" foot="Data to complete" icon={HelpCircle} tone="purple"/></div><div className="card filter-bar"><div className="filter-search"><Search size={16}/><input placeholder="Search client name"/></div><button className="filter-chip active"><Filter size={14}/>All follow-ups</button><button className="filter-chip">Overdue <i>2</i></button><button className="filter-chip">Review due <i>6</i></button><button className="filter-chip">Suitability warning <i>2</i></button></div><section className="card crm-table"><div className="section-head"><div><h3>Follow-up queue</h3><p>Sorted by next action</p></div></div><table><thead><tr><th>Client</th><th>Last meeting</th><th>Next follow-up</th><th>Status</th><th>Suggested action</th><th></th></tr></thead><tbody>{clients.map(c=><tr key={c.id}><td><div className="table-client"><span className="avatar small" style={{background:c.color}}>{c.initials}</span><b>{c.name}</b></div></td><td>{c.lastMeeting}</td><td>{c.nextFollowUp}</td><td><span className={`status ${c.warning ? 'amber':'green'}`}>{c.warning ? 'Review due':'On track'}</span></td><td>{c.warning ? 'Review suitability flags':'Share progress update'}</td><td><button className="more"><MoreHorizontal size={18}/></button></td></tr>)}</tbody></table></section><section className="card meeting-form" id="meeting-form"><div className="section-head"><div><h3>Meeting summary</h3><p>Capture the conversation and turn it into clear actions.</p></div><span className="pill gray"><Zap size={13}/>Auto-extract enabled</span></div><div className="form-row"><label>Client<select defaultValue="Melissa Tan"><option>Melissa Tan</option><option>Jason Lim</option><option>Priya Nair</option></select></label><label>Next meeting date<input type="date" defaultValue="2024-05-28" /></label></div><label>Meeting notes<textarea value={summary} onChange={e=>setSummary(e.target.value)} placeholder="e.g. Melissa is concerned about market volatility and wants to understand the effect of USD exposure..." /></label><button className="button primary" onClick={() => {setAdded(true);toast('Meeting summary extracted and follow-up added')}}><Sparkles size={17}/>Extract actions</button>{added && <div className="extracted"><div><CheckCircle2 size={18}/><b>Summary extracted</b></div><div className="extracted-grid"><span><b>Client concern</b>Worried about market volatility and USD exposure.</span><span><b>Decision</b>Review Balanced proposal after liquidity discussion.</span><span><b>Adviser action</b>Share proposal and confirm emergency cash amount.</span><span><b>Client action</b>Confirm monthly expenses before next meeting.</span></div></div>}</section></> }
+
+function ExcelPortfolio({ imported, setImported, go, toast }: { imported: ImportedPortfolio | null; setImported: (value: ImportedPortfolio | null) => void; go: (page: string) => void; toast: (message: string) => void }) {
+  const [isDragging, setIsDragging] = useState(false)
+  const [error, setError] = useState('')
+  const handleFile = async (file?: File) => {
+    if (!file) return
+    setError('')
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { setError('Please choose an Excel workbook (.xlsx, .xls) or CSV file.'); return }
+    try { const result = await parseExcelFile(file); setImported(result); toast(`${result.holdings.length} holdings imported from ${file.name}`) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to read this workbook.') }
+  }
+  const exportCsv = () => {
+    if (!imported) return
+    const worksheet = XLSX.utils.json_to_sheet(imported.holdings.map(row => ({ 'Client Name': row.clientName, Holding: row.holding, 'Asset Class': row.assetClass, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, Fee: row.fee })))
+    const csv = XLSX.utils.sheet_to_csv(worksheet)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${imported.fileName.replace(/\.[^.]+$/, '')}-analysis.csv`; anchor.click(); URL.revokeObjectURL(url)
+    toast('Analysis CSV downloaded')
+  }
+  const exportExcel = () => {
+    if (!imported) return
+    const summary = [
+      ['iFAST Adviser Workbench — Portfolio export'],
+      ['Source file', imported.fileName],
+      ['Exported', new Date().toLocaleString('en-SG')],
+      [],
+      ['Metric', 'Value'],
+      ['Portfolio value', imported.totalValue],
+      ['Weighted fee (%)', Number(imported.weightedFee.toFixed(2))],
+      ['USD exposure (%)', Number(imported.usdExposure.toFixed(2))],
+      ['Top 2 concentration (%)', Number(imported.concentration.toFixed(2))],
+      ['Clients detected', imported.clients.length],
+      [],
+      ['Note', 'Synthetic/demo export. Review figures and suitability before client use.']
+    ]
+    const holdingsSheet = XLSX.utils.json_to_sheet(imported.holdings.map(row => ({ 'Client Name': row.clientName, Holding: row.holding, 'Asset Class': row.assetClass, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, 'Fee (%)': row.fee })))
+    const summarySheet = XLSX.utils.aoa_to_sheet(summary)
+    summarySheet['!cols'] = [{ wch: 30 }, { wch: 72 }]
+    holdingsSheet['!cols'] = [{ wch: 20 }, { wch: 42 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 12 }]
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, summarySheet, 'Portfolio Summary')
+    XLSX.utils.book_append_sheet(workbook, holdingsSheet, 'Holdings')
+    XLSX.writeFile(workbook, `${imported.fileName.replace(/\.[^.]+$/, '')}-managed.xlsx`)
+    toast('Excel workbook downloaded')
+  }
+  return <><PageTitle eyebrow="Portfolio data manager" title="Manage an Excel portfolio" desc="Import a workbook locally, inspect the data and use the metrics in your adviser workflow." action={<span className="pill mint"><ShieldCheck size={14}/>Private browser import</span>} />
+    <div className="excel-note"><FileSpreadsheet size={18}/><span><b>Your workbook stays on this device.</b> The demo parses Excel in your browser and does not upload client data to a server.</span></div>
+    {!imported ? <div className={`upload-card card ${isDragging ? 'dragging' : ''}`} onDragOver={e => {e.preventDefault(); setIsDragging(true)}} onDragLeave={() => setIsDragging(false)} onDrop={e => {e.preventDefault(); setIsDragging(false); void handleFile(e.dataTransfer.files[0])}}><div className="upload-icon"><FileSpreadsheet size={26}/></div><h2>Drop your portfolio workbook here</h2><p>Upload a single `.xlsx`, `.xls` or `.csv` file. We’ll read the first worksheet and map common portfolio column names.</p><label className="button primary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={16}/>Choose Excel file</label><div className="accepted"><span>Expected columns</span><b>Client Name</b><b>Holding</b><b>Market Value</b><b>Currency</b><b>Risk Rating</b><b>Fee</b></div>{error && <div className="upload-error"><AlertTriangle size={15}/>{error}</div>}</div> : <><div className="imported-header card"><div className="file-badge"><FileSpreadsheet size={20}/></div><div><h3>{imported.fileName}</h3><p>{imported.holdings.length} holdings · {imported.clients.length} client{imported.clients.length === 1 ? '' : 's'} detected · imported locally</p></div><div className="imported-actions"><label className="button secondary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={15}/>Replace file</label><button className="button primary" onClick={exportExcel}><FileSpreadsheet size={15}/>Export Excel</button><button className="button secondary" onClick={exportCsv}><Download size={15}/>Export CSV</button><button className="more" onClick={() => setImported(null)} title="Clear import"><X size={18}/></button></div></div><div className="metric-grid"><Metric label="Portfolio value" value={money(imported.totalValue)} foot="Imported market value" icon={WalletCards} tone="green"/><Metric label="Weighted fee" value={`${imported.weightedFee.toFixed(2)}%`} foot="Value-weighted estimate" icon={Gauge} tone="purple"/><Metric label="USD exposure" value={`${imported.usdExposure.toFixed(0)}%`} foot="Of imported holdings" icon={BarChart3} tone="orange"/><Metric label="Concentration" value={`${imported.concentration.toFixed(0)}%`} foot="Top 2 holdings" icon={AlertTriangle} tone="red"/></div><div className="excel-grid"><section className="card"><div className="section-head"><div><h3>Imported holdings</h3><p>Review the mapped rows before using them in a proposal.</p></div><span className="pill gray">Read-only preview</span></div><div className="table-wrap"><table><thead><tr><th>Client</th><th>Holding</th><th>Asset class</th><th>Market value</th><th>Currency</th><th>Risk</th><th>Fee</th></tr></thead><tbody>{imported.holdings.map((row, index) => <tr key={`${row.holding}-${index}`}><td>{row.clientName}</td><td><b>{row.holding}</b></td><td>{row.assetClass}</td><td>{money(row.value)}</td><td>{row.currency}</td><td>{row.risk}/6</td><td>{row.fee.toFixed(2)}%</td></tr>)}</tbody></table></div></section><aside className="card import-next"><div className="section-head"><div><h3>Next steps</h3><p>Use the imported data safely</p></div><Sparkles size={19} className="muted"/></div><div className="next-step"><span>01</span><div><b>Check mapped rows</b><p>Confirm names, currencies and values match your source workbook.</p></div></div><div className="next-step"><span>02</span><div><b>Export a review copy</b><p>Download a workbook with summary and holdings tabs.</p></div></div><button className="button primary full" onClick={exportExcel}><FileSpreadsheet size={16}/>Export Excel workbook</button><small className="form-note"><LockKeyhole size={13}/>No trades or external sync are performed.</small></aside></div></>}
+  </>
+}
 
 function Integration() { const cards=[['Client profiles','Identity, goals and risk profile','Ready for mapping'],['Portfolio holdings','Positions, balances and currencies','Mock connector'],['Product catalogue','Approved products and fees','Mock connector'],['Fund factsheets','Documents and disclosures','Future phase'],['Research reports','House view and market context','Future phase'],['CRM records','Meetings and follow-up tasks','Mock connector']]; return <><PageTitle eyebrow="Prototype roadmap" title="Future iFAST integration" desc="A clear path from this standalone demo to a connected adviser workflow." action={<span className="pill gray"><Link2 size={14}/>Prototype placeholders</span>} /><div className="integration-hero card"><div className="integration-icon"><Link2 size={24}/></div><div><h2>Designed to connect, not claim connection.</h2><p>This workbench currently runs on synthetic local data. These cards show where future authenticated integrations could bring trusted iFAST data into the adviser workflow.</p></div><span className="status amber">Not connected</span></div><div className="integration-grid">{cards.map(([title,desc,state])=><div className="integration-card card" key={title}><div className="integration-card-top"><div className="integration-mini"><Link2 size={17}/></div><span className={`status ${state === 'Ready for mapping' ? 'green' : state === 'Mock connector' ? 'purple-status' : 'gray'}`}>{state}</span></div><h3>{title}</h3><p>{desc}</p><button className="link-button">View data contract <ArrowRight size={15}/></button></div>)}</div><div className="card principles"><div><LockKeyhole size={19}/><b>Integration principles</b></div><span>Consent-first access</span><span>Read-only by default</span><span>Audit every action</span><span>Never execute trades from this prototype</span></div></> }
 
