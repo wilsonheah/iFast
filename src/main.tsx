@@ -93,7 +93,7 @@ function App() {
 
   const nav = [
     { label: 'Dashboard', icon: LayoutDashboard }, { label: 'Portfolio analysis', icon: PieChart },
-    { label: 'Proposal builder', icon: FileText }, { label: 'Excel portfolio', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
+    { label: 'Proposal builder', icon: FileText }, { label: 'Excel export', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
     { label: 'CRM follow-ups', icon: Users }, { label: 'Future integration', icon: Link2 },
   ]
   const go = (next: string) => { setPage(next); setMobileOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -114,7 +114,7 @@ function App() {
         {page === 'Dashboard' && <Dashboard go={go} setSelectedClient={setSelectedClient} toast={toast} />}
         {page === 'Portfolio analysis' && <Analysis client={selectedClient} go={go} />}
         {page === 'Proposal builder' && <ProposalBuilder ready={proposalsReady} setReady={setProposalsReady} proposal={proposal} setProposal={setProposal} approved={approved} setApproved={setApproved} toast={toast} current={current} />}
-        {page === 'Excel portfolio' && <ExcelPortfolio imported={importedPortfolio} setImported={setImportedPortfolio} go={go} toast={toast} />}
+        {page === 'Excel export' && <ExcelExporter toast={toast} />}
         {page === 'Marketing assistant' && <Marketing generated={marketing} setGenerated={setMarketing} toast={toast} />}
         {page === 'CRM follow-ups' && <CRM summary={summary} setSummary={setSummary} added={followupAdded} setAdded={setFollowupAdded} toast={toast} />}
         {page === 'Future integration' && <Integration />}
@@ -163,6 +163,48 @@ function CheckRow({label,pass,critical=false}:{label:string;pass:boolean;critica
 function Marketing({generated,setGenerated,toast}:{generated:boolean;setGenerated:(b:boolean)=>void;toast:(s:string)=>void}) { return <><PageTitle eyebrow="Lead assistant" title="Create useful conversations" desc="Generate educational content that earns attention without making promises." action={<span className="pill mint"><Sparkles size={14}/>AI-assisted draft</span>} /><div className="assistant-layout"><section className="card assistant-form"><div className="section-head"><div><h3>Tell us about your audience</h3><p>Keep it specific for a more relevant first draft.</p></div><span className="step">01 / 02</span></div><label>Target audience<input defaultValue="Young professionals building their first investment plan" /></label><div className="form-row"><label>Age range<select defaultValue="25–35"><option>25–35</option><option>36–45</option><option>46–60</option></select></label><label>Communication channel<select defaultValue="LinkedIn"><option>LinkedIn</option><option>WhatsApp</option><option>Email</option></select></label></div><label>Financial concern<textarea defaultValue="I want to invest, but I do not know where to start and worry about market volatility." /></label><div className="form-row"><label>Desired tone<select defaultValue="Warm and educational"><option>Warm and educational</option><option>Clear and concise</option><option>Professional and direct</option></select></label><div></div></div><button className="button primary full" onClick={() => {setGenerated(true);toast('Marketing content generated')}}><Sparkles size={17}/>Generate content</button><small className="form-note"><ShieldCheck size={14}/>Educational language only · no return guarantees</small></section><section className="generated-content">{!generated ? <div className="empty-content card"><Sparkles size={25}/><h3>Your content will appear here</h3><p>Complete the brief and generate a practical, human-sounding set of messages for your next conversation.</p></div> : <><div className="content-tabs"><button className="selected">Social post</button><button>WhatsApp</button><button>Meeting questions</button></div><div className="content-card card"><div className="content-head"><span className="pill purple">LinkedIn draft</span><button className="icon-button" onClick={() => toast('Post copied to clipboard')}><Copy size={16}/></button></div><p>Starting your investing journey can feel overwhelming — especially when every headline sounds urgent.</p><p>A good first step is not chasing the next big idea. It is understanding your goals, time horizon and how much uncertainty you can comfortably live with.</p><p>Build from there, one informed decision at a time. 🌱</p><div className="content-footer"><span><CheckCircle2 size={14}/>Educational · no guarantees</span><span>368 characters</span></div></div><div className="suggestion card"><Lightbulb size={18}/><div><b>Lead qualification summary</b><p>Likely early-stage investor seeking confidence and a simple starting framework. Suggest a discovery call focused on goals, horizon and emergency savings.</p></div></div></>}</section></div></> }
 
 function CRM({summary,setSummary,added,setAdded,toast}:{summary:string;setSummary:(s:string)=>void;added:boolean;setAdded:(b:boolean)=>void;toast:(s:string)=>void}) { return <><PageTitle eyebrow="Client relationship management" title="Follow-ups that keep momentum" desc="A focused view of what needs your attention next." action={<button className="button primary" onClick={() => document.getElementById('meeting-form')?.scrollIntoView({behavior:'smooth'})}><Plus size={17}/>Record meeting</button>} /><div className="crm-stats"><Metric label="Due today" value="3" foot="Needs your attention" icon={CalendarDays} tone="orange"/><Metric label="Overdue" value="2" foot="Follow up today" icon={AlertTriangle} tone="red"/><Metric label="Missing info" value="4" foot="Data to complete" icon={HelpCircle} tone="purple"/></div><div className="card filter-bar"><div className="filter-search"><Search size={16}/><input placeholder="Search client name"/></div><button className="filter-chip active"><Filter size={14}/>All follow-ups</button><button className="filter-chip">Overdue <i>2</i></button><button className="filter-chip">Review due <i>6</i></button><button className="filter-chip">Suitability warning <i>2</i></button></div><section className="card crm-table"><div className="section-head"><div><h3>Follow-up queue</h3><p>Sorted by next action</p></div></div><table><thead><tr><th>Client</th><th>Last meeting</th><th>Next follow-up</th><th>Status</th><th>Suggested action</th><th></th></tr></thead><tbody>{clients.map(c=><tr key={c.id}><td><div className="table-client"><span className="avatar small" style={{background:c.color}}>{c.initials}</span><b>{c.name}</b></div></td><td>{c.lastMeeting}</td><td>{c.nextFollowUp}</td><td><span className={`status ${c.warning ? 'amber':'green'}`}>{c.warning ? 'Review due':'On track'}</span></td><td>{c.warning ? 'Review suitability flags':'Share progress update'}</td><td><button className="more"><MoreHorizontal size={18}/></button></td></tr>)}</tbody></table></section><section className="card meeting-form" id="meeting-form"><div className="section-head"><div><h3>Meeting summary</h3><p>Capture the conversation and turn it into clear actions.</p></div><span className="pill gray"><Zap size={13}/>Auto-extract enabled</span></div><div className="form-row"><label>Client<select defaultValue="Melissa Tan"><option>Melissa Tan</option><option>Jason Lim</option><option>Priya Nair</option></select></label><label>Next meeting date<input type="date" defaultValue="2024-05-28" /></label></div><label>Meeting notes<textarea value={summary} onChange={e=>setSummary(e.target.value)} placeholder="e.g. Melissa is concerned about market volatility and wants to understand the effect of USD exposure..." /></label><button className="button primary" onClick={() => {setAdded(true);toast('Meeting summary extracted and follow-up added')}}><Sparkles size={17}/>Extract actions</button>{added && <div className="extracted"><div><CheckCircle2 size={18}/><b>Summary extracted</b></div><div className="extracted-grid"><span><b>Client concern</b>Worried about market volatility and USD exposure.</span><span><b>Decision</b>Review Balanced proposal after liquidity discussion.</span><span><b>Adviser action</b>Share proposal and confirm emergency cash amount.</span><span><b>Client action</b>Confirm monthly expenses before next meeting.</span></div></div>}</section></> }
+
+function ExcelExporter({ toast }: { toast: (message: string) => void }) {
+  const exportExcel = () => {
+    const totalValue = holdings.reduce((sum, row) => sum + row.value, 0)
+    const weightedFee = holdings.reduce((sum, row) => sum + row.value * row.fee, 0) / totalValue
+    const usdExposure = holdings.filter(row => row.currency === 'USD').reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+    const concentration = [...holdings].sort((a, b) => b.value - a.value).slice(0, 2).reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+    const summary = XLSX.utils.aoa_to_sheet([
+      ['iFAST Adviser Workbench — Portfolio export'],
+      ['Client', 'Melissa Tan'],
+      ['Risk profile', 'Moderate'],
+      ['Exported', new Date().toLocaleString('en-SG')],
+      [],
+      ['Metric', 'Value'],
+      ['Portfolio value', totalValue],
+      ['Weighted fee (%)', Number(weightedFee.toFixed(2))],
+      ['USD exposure (%)', Number(usdExposure.toFixed(2))],
+      ['Top 2 concentration (%)', Number(concentration.toFixed(2))],
+      [],
+      ['Note', 'Synthetic/demo export. Review figures and suitability before client use.']
+    ])
+    const rows = holdings.map(row => ({ Client: 'Melissa Tan', Holding: row.name, 'Asset Class': row.class, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, 'Fee (%)': row.fee }))
+    const holdingSheet = XLSX.utils.json_to_sheet(rows)
+    summary['!cols'] = [{ wch: 30 }, { wch: 72 }]
+    holdingSheet['!cols'] = [{ wch: 18 }, { wch: 42 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 12 }]
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, summary, 'Portfolio Summary')
+    XLSX.utils.book_append_sheet(workbook, holdingSheet, 'Holdings')
+    XLSX.writeFile(workbook, 'Melissa-Tan-portfolio.xlsx')
+    toast('Excel workbook downloaded')
+  }
+  const totalValue = holdings.reduce((sum, row) => sum + row.value, 0)
+  const weightedFee = holdings.reduce((sum, row) => sum + row.value * row.fee, 0) / totalValue
+  const usdExposure = holdings.filter(row => row.currency === 'USD').reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+  const concentration = [...holdings].sort((a, b) => b.value - a.value).slice(0, 2).reduce((sum, row) => sum + row.value, 0) / totalValue * 100
+  return <><PageTitle eyebrow="Portfolio export" title="Export to Excel" desc="Create a structured workbook for Melissa Tan’s current portfolio." action={<button className="button primary" onClick={exportExcel}><FileSpreadsheet size={17}/>Export Excel workbook</button>} />
+    <div className="excel-note"><FileSpreadsheet size={18}/><span><b>Ready to export.</b> The workbook will contain a portfolio summary and a detailed holdings sheet.</span></div>
+    <div className="metric-grid"><Metric label="Portfolio value" value={money(totalValue)} foot="Current demo portfolio" icon={WalletCards} tone="green"/><Metric label="Weighted fee" value={`${weightedFee.toFixed(2)}%`} foot="Value-weighted estimate" icon={Gauge} tone="purple"/><Metric label="USD exposure" value={`${usdExposure.toFixed(0)}%`} foot="Of invested assets" icon={BarChart3} tone="orange"/><Metric label="Concentration" value={`${concentration.toFixed(0)}%`} foot="Top 2 holdings" icon={AlertTriangle} tone="red"/></div>
+    <section className="card holdings-preview"><div className="section-head"><div><h3>Workbook preview</h3><p>Melissa Tan · Moderate risk profile · Synthetic demo data</p></div><button className="button secondary" onClick={exportExcel}><Download size={15}/>Download .xlsx</button></div><HoldingsTable /></section>
+    <div className="export-notes"><div className="card"><CheckCircle2 size={18}/><div><b>Portfolio Summary</b><p>Client profile, key metrics, export date and review disclaimer.</p></div></div><div className="card"><CheckCircle2 size={18}/><div><b>Holdings</b><p>Fund name, asset class, market value, currency, risk rating and fee.</p></div></div><div className="card"><LockKeyhole size={18}/><div><b>Safe demo action</b><p>Creates a workbook only. It does not execute trades or sync externally.</p></div></div></div>
+  </>
+}
 
 function ExcelPortfolio({ imported, setImported, go, toast }: { imported: ImportedPortfolio | null; setImported: (value: ImportedPortfolio | null) => void; go: (page: string) => void; toast: (message: string) => void }) {
   const [isDragging, setIsDragging] = useState(false)

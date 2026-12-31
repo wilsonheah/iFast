@@ -19,15 +19,14 @@ npm run build
 
 The demo flow starts on the dashboard. Open Melissa Tan, review the portfolio health and Insights tab, use Proposal builder to generate the three options, and record a follow-up under CRM follow-ups. Proposal export/copy buttons are safe local demo actions; no trade or external API call is made.
 
-## Import an Excel portfolio
+## Export an Excel portfolio
 
-Open **Excel portfolio** from the sidebar and upload an `.xlsx`, `.xls` or `.csv` file. The first worksheet is read in the browser; the workbook is not sent to a server. Common column names are supported, including:
+Open **Excel export** from the sidebar. The app generates a managed `.xlsx` workbook for the current portfolio with two tabs:
 
-```text
-Client Name | Holding | Asset Class | Market Value | Currency | Risk Rating | Fee
-```
+- `Portfolio Summary`: client profile, portfolio metrics, export date and review disclaimer.
+- `Holdings`: fund name, asset class, market value, currency, risk rating and fee.
 
-The page calculates imported portfolio value, weighted fee, USD exposure and top-two holding concentration, then shows a read-only holdings preview. You can export a managed `.xlsx` workbook with `Portfolio Summary` and `Holdings` tabs, or export the mapped rows as CSV.
+This export is a local demo action. It does not execute trades or sync with external systems.
 
 ## Scope and safeguards
 
