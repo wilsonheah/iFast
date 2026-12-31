@@ -139,7 +139,41 @@ function ActivityItem({icon:Icon,tone,text,by,time}:{icon:React.ElementType;tone
 function Analysis({ client, go }: { client: Client; go: (s:string)=>void }) {
   const [tab, setTab] = useState('Overview')
   const allocation = [{label:'Equity', value:65, color:'#5b65e8'}, {label:'Fixed income', value:25, color:'#27b78b'}, {label:'Cash', value:10, color:'#a8b4c9'}]
-  return <><PageTitle eyebrow="Client portfolio analysis" title="Melissa Tan" desc="A complete view of portfolio health, suitability and next best actions." action={<div className="title-actions"><button className="button secondary"><Download size={16}/>Export analysis</button><button className="button primary" onClick={() => go('Proposal builder')}><Sparkles size={16}/>Create proposal</button></div>} />
+  const exportAnalysis = () => {
+    const summary = XLSX.utils.aoa_to_sheet([
+      ['iFAST Adviser Workbench — Client portfolio analysis'],
+      ['Client', client.name],
+      ['Age', client.age],
+      ['Risk profile', client.risk],
+      ['Retirement age', 60],
+      ['Retirement income goal', 'S$4,000 / month'],
+      ['Portfolio value', client.value],
+      ['Emergency cash', '2 months'],
+      ['Exported', new Date().toLocaleString('en-SG')],
+      [],
+      ['Metric', 'Value', 'Status'],
+      ['Equity allocation (%)', 65, 'Above moderate-risk guideline'],
+      ['Fixed income allocation (%)', 25, 'Within demo guideline'],
+      ['Cash allocation (%)', 10, 'Liquidity sleeve'],
+      ['Top 2 concentration (%)', 60, 'High'],
+      ['USD exposure (%)', 60, 'Medium'],
+      ['Emergency liquidity', '2 months', 'Medium'],
+      ['Weighted fee (%)', 0.62, 'Low'],
+      [],
+      ['Disclaimer', 'Illustrative analysis for adviser review. Not financial advice or a guarantee of outcomes.']
+    ])
+    const holdingsSheet = XLSX.utils.json_to_sheet(holdings.map(row => ({ Holding: row.name, 'Asset Class': row.class, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, 'Fee (%)': row.fee })))
+    const insightsSheet = XLSX.utils.json_to_sheet(insights.map(row => ({ Severity: row.severity, Insight: row.title, Evidence: row.evidence, 'Suggested Adviser Action': row.action })))
+    summary['!cols'] = [{ wch: 30 }, { wch: 65 }, { wch: 34 }]
+    holdingsSheet['!cols'] = [{ wch: 44 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 12 }]
+    insightsSheet['!cols'] = [{ wch: 12 }, { wch: 48 }, { wch: 72 }, { wch: 72 }]
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, summary, 'Portfolio Summary')
+    XLSX.utils.book_append_sheet(workbook, holdingsSheet, 'Holdings')
+    XLSX.utils.book_append_sheet(workbook, insightsSheet, 'Suitability Insights')
+    XLSX.writeFile(workbook, `${client.name.replace(/\s+/g, '-')}-portfolio-analysis.xlsx`)
+  }
+  return <><PageTitle eyebrow="Client portfolio analysis" title="Melissa Tan" desc="A complete view of portfolio health, suitability and next best actions." action={<div className="title-actions"><button className="button secondary" onClick={exportAnalysis}><FileSpreadsheet size={16}/>Export client analysis</button><button className="button primary" onClick={() => go('Proposal builder')}><Sparkles size={16}/>Create proposal</button></div>} />
     <div className="client-profile-bar"><div className="avatar large" style={{background: '#d7f6ea'}}>MT</div><div><h3>Melissa Tan <span className="verified"><Check size={12}/></span></h3><p>42 years old · Singapore · Client since 2019</p></div><div className="profile-details"><div><span>Risk profile</span><b>Moderate</b></div><div><span>Retirement age</span><b>60</b></div><div><span>Portfolio value</span><b>{money(client.value)}</b></div><div><span>Goal</span><b>S$4,000 / month</b></div></div><button className="more"><MoreHorizontal size={19}/></button></div>
     <div className="tab-bar">{['Overview', 'Holdings', 'Insights'].map(x => <button className={tab === x ? 'selected' : ''} key={x} onClick={() => setTab(x)}>{x}{x === 'Insights' && <i>4</i>}</button>)}</div>
     {tab !== 'Insights' ? <><div className="analysis-top"><div className="health-card card"><div className="section-head"><div><h3>Portfolio health</h3><p>Based on current holdings and client profile</p></div><span className="status green">Good foundation</span></div><div className="health-body"><div className="score-ring"><div><strong>72</strong><span>out of 100</span></div></div><div className="health-copy"><h4>Well-positioned, with room to improve</h4><p>Melissa is making solid progress, but concentration and liquidity should be addressed before adding more risk.</p><div className="progress-label"><span>Goal progress</span><b>31%</b></div><div className="progress"><span style={{width:'31%'}}></span></div><small>Target: S$580,000 by age 60 · Illustrative only</small></div></div></div><div className="goal-card card"><div className="section-head"><div><h3>Retirement goal</h3><p>Illustrative planning view</p></div><Target size={20} className="muted"/></div><div className="goal-number">S$4,000 <span>/ month</span></div><p>Target income at age 60</p><div className="goal-stats"><div><span>Current savings</span><b>S$180k</b></div><div><span>Monthly contribution</span><b>S$2,000</b></div></div><button className="outline-button">Model goal scenarios <ArrowRight size={15}/></button></div></div>

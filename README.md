@@ -28,6 +28,8 @@ Open **Excel export** from the sidebar. The app generates a managed `.xlsx` work
 
 This export is a local demo action. It does not execute trades or sync with external systems.
 
+The **Portfolio analysis** page also has an **Export client analysis** button. It generates a client-specific workbook with `Portfolio Summary`, `Holdings` and `Suitability Insights` tabs.
+
 ## Scope and safeguards
 
 - All clients, holdings, products and values are synthetic.
