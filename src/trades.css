@@ -1,0 +1,21 @@
+.trades{padding:22px;margin:18px 0;min-width:0;overflow:hidden}
+.trades .trade-head,.trade-fields,.trade-totals{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between}
+.trades h2{margin:5px 0;font-size:21px}
+.trades p,.trades small{color:#53687b;line-height:1.5;font-size:13px;margin:12px 0}
+.trades small{display:block;margin:3px 0;font-size:12px}
+.trades [role=alert]{color:#a13824}
+.trades input,.trades select{padding:8px;border:1px solid #cfdbdf;background:#fff;border-radius:7px;color:#113749}
+.trades input[type=number]{width:90px;display:block;margin-top:4px}
+.trade-fields label{font-size:12px;font-weight:600}
+.trade-totals{margin:16px 0;border-radius:12px;background:#edf7f5;padding:12px 18px}
+.trade-scroll{overflow:auto;max-height:580px}
+.trade-scroll table{min-width:1100px}
+.trade-scroll td,.trade-scroll th{white-space:normal;line-height:1.5;font-size:13px;vertical-align:top}
+.trade-scroll td:first-child{min-width:150px}
+.trade-scroll td:last-child{min-width:340px}
+.trade-scroll th{position:sticky;top:0;background:#f1f5f7;z-index:1}
+.trade-scroll select{width:145px}
+.verb{display:inline-block;background:#edf2f7;color:#324865;padding:2px 6px;border-radius:5px}
+.verb.BUY,.verb.RECEIVE{color:#076556;background:#dcf4e9}
+.verb.SELL{color:#963918;background:#ffebdd}
+.verb.SWITCH{color:#5a4292;background:#eee8ff}

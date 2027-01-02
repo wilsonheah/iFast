@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
@@ -17,6 +19,7 @@
     "xlsx": "latest"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "typescript": "latest",

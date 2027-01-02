@@ -1,0 +1,25 @@
+.review-library{min-width:0;overflow:hidden}
+.card.review-library,.review-library .card{padding:21px;margin:16px 0}
+.review-library header,.history-banner,.review-fields{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.review-library h1,.review-library h2,.review-library h3{margin:5px 0}
+.review-library h2{font-size:20px}
+.review-library h3{font-size:16px;margin:18px 0 10px}
+.review-library p,.review-library label,.review-library summary,.review-library strong{font-size:13px;color:#4b6476;line-height:1.55;margin:7px 0}
+.review-library strong,.review-library summary{color:#086452}
+.review-library summary{cursor:pointer}
+.review-library p[role=alert],.review-alerts strong{color:#98421d}
+.review-fields{justify-content:flex-start;align-items:flex-end;margin:12px 0}
+.review-fields label{font-weight:600;margin:0;max-width:100%}
+.review-fields input:not([type=checkbox]),.review-fields select{display:block;border:1px solid #cbd9dd;padding:10px;border-radius:8px;color:#143349;background:white;margin-top:5px;max-width:100%;min-width:145px}
+.review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin:14px 0}
+.review-metrics>div{border:1px solid #dae7e6;padding:16px;font-size:12px;color:#476075;border-radius:12px;background:#f5fbfa}
+.review-metrics b{display:block;color:#143349;margin-top:7px;font-size:18px}
+.review-table,.review-alerts{overflow:auto;max-height:395px;margin-top:12px}
+.review-table td{white-space:normal;font-size:13px;line-height:1.5;vertical-align:top}
+.review-table td:last-child{min-width:170px}
+#timeline .review-table:last-child td:last-child{width:58%}
+.review-table th{position:sticky;top:0;background:#eff5f8}
+.review-alerts article{padding:14px 0;border-top:1px solid #e5ecef;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:14px}
+.review-alerts article>div{flex:1;min-width:230px}
+.history-banner{padding:16px 20px;background:#e7f6f1;color:#10554d;margin:0 0 18px;border-radius:12px;font-size:14px}
+#timeline{scroll-margin-top:90px}

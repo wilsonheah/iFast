@@ -1,0 +1,13 @@
+.price-check{margin:18px 0;padding:22px;min-width:0;overflow:hidden}
+.price-check header,.price-check .counts{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.price-check p{font-size:13px;line-height:1.6;color:#526278;margin:8px 0}
+.price-check .counts{justify-content:flex-start;margin:14px 0}
+.price-check .counts b{padding:7px 13px;border-radius:8px;background:#edf2f7;font-size:13px}
+.price-check .counts b:first-child,.price-check .usual{color:#006651;background:#def6ee}
+.price-check .counts b:nth-child(2),.price-check .alert{color:#943813;background:#fff0de}
+.price-check strong{padding:5px;border-radius:6px}
+.price-check small{display:block;margin-top:6px;color:#596b80}
+.price-check input{width:95px;padding:7px;border-radius:6px;border:1px solid #bdced7}
+.price-check .table-wrap{overflow:auto;max-height:480px}
+.price-check td{white-space:nowrap}
+.price-check th{position:sticky;top:0;background:#edf3f8}

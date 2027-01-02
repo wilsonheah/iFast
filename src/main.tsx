@@ -1,3 +1,18 @@
+import {useLibrary,HistoryPage,SavePanel,bindReview,type Library} from './ReviewHistory'
+import {baseline,cleanName,reference,appendComparison} from './history'
+import {WordPanel} from './WordPanel'
+import type {ReportFields} from './wordReview'
+import {Factsheets,exportFacts} from './Factsheets'
+import {evaluate,type Fact,type Finding} from './facts'
+import {allocate,emptyProfile,mixes,objectives,type Profile} from './allocation'
+import {AllocationPanel,exportAllocation} from './AllocationPanel'
+import {Trades,applyPlan,exportPlan,useRates} from './Trades'
+import {initialSettings,plan,quotes,type Settings,type Instruction} from './planner'
+import {useDrafts,Recommendations,appendResearch} from './Recommendations'
+import {Prices,usePrices,appendPrices} from './Prices'
+import {symbolFor} from './market'
+import './review.css'
+import {dateLabel} from './dates'
 import React, { useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as XLSX from 'xlsx'
@@ -13,8 +28,66 @@ import './styles.css'
 type Severity = 'High' | 'Medium' | 'Low'
 type Client = { id: string; name: string; initials: string; age: number; risk: string; value: number; review: string; warning: boolean; color: string; lastMeeting: string; nextFollowUp: string }
 type Insight = { severity: Severity; title: string; evidence: string; action: string }
-type ImportedHolding = { clientName: string; holding: string; assetClass: string; value: number; currency: string; risk: number; fee: number }
-type ImportedPortfolio = { fileName: string; holdings: ImportedHolding[]; clients: string[]; totalValue: number; weightedFee: number; usdExposure: number; concentration: number }
+export type ImportedHolding = {
+  isin?:string
+  fact?:Finding
+  assistedTarget?:string
+  trade?:Instruction
+  symbol:string
+  hasPnl:boolean
+  hasQuantity:boolean
+  hasCost:boolean
+  hasDividend:boolean
+  dividendCurrency:string
+  pnlCurrency:string
+  highlight:string
+  clientName: string
+  holding: string
+  productType: string
+  paymentMethod: string
+  assetClass: string
+  geography: string
+  quantity: number
+  investmentAmount: number
+  portfolioWeight: number
+  value: number
+  currency: string
+  unrealisedPnl: number
+  unrealisedPnlPct: number
+  dividendMode: string
+  dividendFrequency: string
+  dividendAmount: number
+  adviserNote: string
+  omitDraft?:boolean
+  sourceSheet: string
+  dataQuality: string[]
+}
+export type ImportedPortfolio = {
+  reference:string
+  sourceRef:string
+  named:boolean
+  importProfile:Profile
+  fileName: string
+  sourceSheet: string
+  valuationDate: string
+  profile:Profile
+  report:ReportFields
+  facts:Fact[]
+  uploadId:string
+  settings:Settings
+  cashInput: string
+  managedGroup:string
+  holdings: ImportedHolding[]
+  clients: string[]
+  totalValue: number
+  totalInvestment: number
+  totalPnl: number
+  weightedFee: number
+  usdExposure: number
+  concentration: number
+  allocation: { label: string; value: number }[]
+  warnings: string[]
+}
 
 const clients: Client[] = [
   { id: 'melissa', name: 'Melissa Tan', initials: 'MT', age: 42, risk: 'Moderate', value: 180000, review: 'Due in 12 days', warning: true, color: '#d7f6ea', lastMeeting: '14 May 2024', nextFollowUp: '28 May 2024' },
@@ -63,34 +136,185 @@ const money = (n: number) => new Intl.NumberFormat('en-SG', { style: 'currency',
 const pct = (n: number) => `${n}%`
 
 const cleanKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
-const numberValue = (value: unknown) => {
-  if (typeof value === 'number') return value
-  const parsed = Number(String(value ?? '').replace(/[$,SGDUSD\s]/gi, ''))
-  return Number.isFinite(parsed) ? parsed : 0
-}
 const findValue = (row: Record<string, unknown>, aliases: string[]) => {
   const entry = Object.entries(row).find(([key]) => aliases.includes(cleanKey(key)))
   return entry?.[1] ?? ''
 }
+const textValue = (value: unknown, fallback = '-') => String(value ?? '').trim() || fallback
+const percentValue = (value: unknown) => {
+  const text = String(value ?? '').replace(/[()%+\s]/g, '')
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+const chooseSheet = (workbook: XLSX.WorkBook) => {
+  const preferred = workbook.SheetNames.find(name => cleanKey(name)==='holdings')
+  if (preferred) return preferred
+  return workbook.SheetNames.find(name => {
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: '' }) as unknown[][]
+    const headers = (rows[0] ?? []).map(value => cleanKey(value))
+    return headers.includes('productname') && headers.includes('currentvalue')
+  }) ?? workbook.SheetNames[0]
+}
+const sampleProducts = [
+  ['Global Equity Growth Fund', 'UT', 'Equity', 'Global'],
+  ['Singapore Dividend Leaders', 'UT', 'Equity', 'Singapore'],
+  ['Asia Technology ETF', 'ETF', 'Equity', 'Asia excluding Japan'],
+  ['SGD Income Bond Fund', 'UT', 'Fixed Income', 'Global'],
+  ['Singapore Corporate Bond 2029', 'Bond', 'Fixed Income', '-'],
+  ['US Technology Inc. (DEMO)', 'Stock', 'Equity', 'US'],
+  ['Global Balanced Portfolio', 'DPMS', '-', '-'],
+] as const
+const sampleDateLabel = (date: string) => {
+  const parsed = new Date(`${date}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return '14Dec26'
+  return `${String(parsed.getDate()).padStart(2, '0')}${parsed.toLocaleDateString('en-SG', { month: 'short' })}${String(parsed.getFullYear()).slice(-2)}`
+}
+const downloadSampleWorkbook = (date: string) => {
+  const dateLabel = sampleDateLabel(date)
+  const rows = sampleProducts.map(([product, type, asset, geography], index) => {
+    const investment = Math.round((7000 + Math.random() * 48000) * 100) / 100
+    const performance = (Math.random() * 0.42) - 0.18
+    const value = Math.round(investment * (1 + performance) * 100) / 100
+    const pnl = Math.round((value - investment) * 100) / 100
+    return {
+      'Product Name': product,
+      'Product Type': type,
+      'Payment Method': index % 3 === 0 ? 'Cash' : 'Auto-sweep',
+      'Asset Allocation': asset,
+      'Geographical Allocation': geography,
+      'Nominal Value/ Quantity': type === 'Stock' || type === 'ETF' ? Math.round(20 + Math.random() * 480) : Math.round((investment / 10) * 1000) / 1000,
+      'Investment Amount': investment,
+      '% of sector': 0,
+      'Current Value': value,
+      'Unrealised Profit/ Loss Currency': 'SGD',
+      'Unrealised Profit/ Loss': pnl,
+      'Unrealised Profit/ Loss (%)': `${(performance * 100).toFixed(2)}%`,
+      'Dividend Payment Mode': type === 'Stock' ? 'Park in Cash Account' : 'Reinvest',
+      'Dividend Frequency': type === 'Bond' || type === 'UT' ? 'Quarterly' : '-',
+      'Coupon/ Dividend Amount Currency': type === 'Stock' || type === 'Bond' ? 'SGD' : '-',
+      'Coupon/ Dividend Amount': type === 'Stock' || type === 'Bond' ? Math.round((investment * 0.03) * 100) / 100 : '-',
+      '% divdends paid out': type === 'Stock' || type === 'Bond' ? '3.00%' : '-',
+      'Adviser Note': index === 0 ? 'Sample row generated for testing only.' : '',
+    }
+  })
+  const totalValue = rows.reduce((sum, row) => sum + row['Current Value'], 0)
+  rows.forEach(row => { row['% of sector'] = Number((row['Current Value'] / totalValue * 100).toFixed(2)) })
+  const sheet = XLSX.utils.json_to_sheet(rows)
+  sheet['!cols'] = Array.from({ length: 18 }, (_, index) => ({ wch: index === 0 ? 42 : 18 }))
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, sheet, dateLabel)
+  XLSX.writeFile(workbook, `sample-ifast-holdings-${dateLabel}.xlsx`)
+}
 const parseExcelFile = async (file: File): Promise<ImportedPortfolio> => {
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
-  const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' })
-  const parsed = rows.map(row => ({
-    clientName: String(findValue(row, ['clientname', 'client', 'name']) || 'Unnamed client').trim(),
-    holding: String(findValue(row, ['holding', 'fundname', 'product', 'security']) || '').trim(),
-    assetClass: String(findValue(row, ['assetclass', 'assettype', 'class']) || 'Other').trim(),
-    value: numberValue(findValue(row, ['marketvalue', 'value', 'amount', 'portfolio value'])),
-    currency: String(findValue(row, ['currency', 'ccy']) || 'SGD').trim().toUpperCase(),
-    risk: Math.max(1, Math.min(6, Math.round(numberValue(findValue(row, ['riskrating', 'risk', 'risk score'])) || 3))),
-    fee: numberValue(findValue(row, ['fee', 'annualfee', 'expense ratio']))
-  })).filter(row => row.holding && row.value > 0)
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array',cellNF:true })
+  const sourceSheet = chooseSheet(workbook)
+  const sheet = workbook.Sheets[sourceSheet]
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
+  const match = sourceSheet.match(/^(\d{1,2})(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2})$/i)
+  const today = new Date()
+  let valuationDate = match ? '20'+match[3]+'-'+String('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(match[2].toLowerCase())/3+1).padStart(2,'0')+'-'+match[1].padStart(2,'0') :
+    new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10)
+  const defaultClient = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Imported client'
+  const uniqueField=(keys:string[])=>{
+    const values=[...new Set(rows.map(row=>String(findValue(row,keys)??'').trim().toLowerCase()).filter(Boolean))]
+    if(values.length>1) throw Error('Conflicting '+keys[0]+' values. Check client profile in Holdings.')
+    return values[0]??''
+  }
+  const sourceRef=reference(uniqueField(['clientid','clientreference','portfolioreference']))
+  const named=!!uniqueField(['clientname','client'])
+  const dateField=uniqueField(['valuationdate','asofdate'])
+  if(dateField){
+    if(/^\d{5}(?:\.0+)?$/.test(dateField)){
+      const d=XLSX.SSF.parse_date_code(+dateField)
+      valuationDate=[d.y,String(d.m).padStart(2,'0'),String(d.d).padStart(2,'0')].join('-')
+    }else if(/^\d{4}-\d\d-\d\d$/.test(dateField))valuationDate=dateField
+    else throw Error('Use YYYY-MM-DD or an Excel date in Valuation Date.')
+    if(!Number.isFinite(Date.parse(valuationDate))||new Date(valuationDate).toISOString().slice(0,10)!==valuationDate)throw Error('Invalid valuation date.')
+  }
+  const riskText=uniqueField(['riskprofile','clientriskprofile'])
+  const objectiveText=uniqueField(['investmentobjective','clientobjective'])
+  const profile:Profile={...emptyProfile,
+    risk:(Object.keys(mixes) as (keyof typeof mixes)[]).find(k=>k.toLowerCase()===riskText)??'',
+    goal:objectives.find(g=>g.toLowerCase()===objectiveText)??'',
+    years:uniqueField(['horizonyears','investmenthorizonyears'])}
+  const parsed = rows.flatMap((row,index) => {
+    const read = (...keys:string[])=>findValue(row,keys)
+    const holding=textValue(read('productname','holding','fundname','product','security'),'')
+    if (/^(grand total|total|subtotal|total portfolio value)$/i.test(holding)) return []
+    const amount=(raw:unknown,label:string)=>{
+      if (/^(?:-|–|—|N\/A)?$/i.test(String(raw).trim())) return null
+      const n=Number(String(raw).trim().replace(/^(SGD|USD|S\$|\$)\s*/i,'').replace(/,/g, '').replace(/^\((.+)\)$/,'-$1'))
+      if (!Number.isFinite(n)) throw Error('Check '+label+' on row '+(index+2))
+      return n
+    }
+    const value=amount(read('currentvalue','marketvalue','value','amount','portfoliovalue'),'current value')
+    if(!holding && value===null) return []
+    if(!holding || value===null) throw Error('Missing product name or current value on row '+(index+2))
+    const cost=amount(read('investmentamount','cost','investedamount'),'cost')
+    const qty=amount(read('nominalvaluequantity','quantity','units','shares'),'quantity')
+    const dividend=amount(read('coupondividendamount','dividendamount','coupon'),'dividend')
+    const investmentAmount=cost??0
+    const pnlRaw=Object.entries(row).find(([k])=>!k.includes('%')&&['unrealisedprofitloss','profitloss','pnl'].includes(cleanKey(k)))?.[1]??''
+    const suppliedPnl=amount(pnlRaw,'P/L')
+    const pnl=suppliedPnl??(cost===null?0:Math.round((value-cost)*100)/100)
+    const pnlPct=investmentAmount?pnl/investmentAmount*100:0
+    const currency=textValue(read('currentvaluecurrency','currency','ccy'),'SGD').toUpperCase()
+    const pnlCurrency=textValue(read('unrealisedprofitlosscurrency'),currency).toUpperCase()
+    const dividendCurrency=textValue(read('coupondividendamountcurrency','dividendcurrency'),'-').toUpperCase()
+    if([currency,pnlCurrency,textValue(read('investmentamountcurrency'),currency).toUpperCase()].some(c=>c!=='SGD'&&c!=='-')) throw Error('Use a statement with SGD valuations, cost and P/L. Mixed currencies cannot be summed.')
+    const quality: string[] = []
+    if(dividend!==null&&dividendCurrency!=='SGD') quality.push('Dividend ratio omitted for non-SGD or unknown payout currency')
+    if(suppliedPnl!==null&&cost!==null&&Math.abs(value-cost-pnl)>0.01) quality.push("Reported P/L differs from value less cost. Source P/L retained.")
+    if (cost===null) quality.push('Investment amount missing')
+    if (!value) quality.push('Zero current value')
+    const targetKeys=['targetweight','targetallocation','targetpercent']
+    const targetCell=read(...targetKeys)
+    const targetIndex=Object.keys(row).findIndex(k=>targetKeys.includes(cleanKey(k)))
+    const range=XLSX.utils.decode_range(sheet['!ref']||'A1')
+    const targetFormat=targetIndex<0?'':String(sheet[XLSX.utils.encode_cell({r:Number(row.__rowNum__??index+1),c:range.s.c+targetIndex})]?.z??'')
+    const target=typeof targetCell==='number'&&targetFormat.includes('%')?String(Number((targetCell*100).toFixed(6))):String(targetCell??'').trim().replace(/%$/,'')
+    const lot=String(read('lotsize','boardlot')??'').trim()
+    return {
+      trade:{target:target==='-'?'':target,lot:lot==='-'?'':lot},
+      isin:textValue(read("isin","isincode"),"").toUpperCase(),
+      symbol:symbolFor(textValue(read('ticker','symbol','stockcode','tickersymbol'), '') || holding.match(/\(([A-Za-z0-9.-]+)\)\s*$/)?.[1] || (/^[A-Z0-9.-]{1,10}$/.test(holding)?holding:''),textValue(read('geographicalallocation','geography','region'),'')),
+      hasPnl:suppliedPnl!==null||cost!==null,hasCost:cost!==null, hasQuantity:qty!==null, hasDividend:dividend!==null,
+      dividendCurrency,pnlCurrency,highlight:'',
+      clientName: textValue(findValue(row, ['clientname', 'client', 'name']), defaultClient),
+      holding: textValue(findValue(row, ['productname', 'holding', 'fundname', 'product', 'security']), ''),
+      productType: textValue(findValue(row, ['producttype', 'assettype', 'securitytype']), 'Other'),
+      paymentMethod: textValue(findValue(row, ['paymentmethod', 'fundingmethod']), '-'),
+      assetClass: textValue(findValue(row, ['assetallocation', 'assetclass', 'class']), 'Other'),
+      geography: textValue(findValue(row, ['geographicalallocation', 'geography', 'region']), '-'),
+      quantity: qty??0,
+      investmentAmount,
+      portfolioWeight: percentValue(findValue(row, ['ofsector', 'portfolioweight', 'percentofportfolio'])),
+      value,
+      currency: textValue(findValue(row, ['currentvaluecurrency', 'currency', 'ccy']), 'SGD').toUpperCase(),
+      unrealisedPnl: pnl,
+      unrealisedPnlPct: pnlPct,
+      dividendMode: textValue(findValue(row, ['dividendpaymentmode', 'dividendmode']), '-'),
+      dividendFrequency: textValue(findValue(row, ['dividendfrequency', 'frequency']), '-'),
+      dividendAmount: dividend??0,
+      adviserNote: textValue(findValue(row, ['advisernote', 'notes', 'note', 'recommendation','recommendedaction']), ''),
+      sourceSheet,
+      dataQuality: quality,
+    }
+  })
+  if(new Set(parsed.map(h=>h.clientName)).size>1) throw Error('Please upload one client at a time for a dated review.')
   if (!parsed.length) throw new Error('No holdings found. Add columns such as Client Name, Holding and Market Value.')
   const totalValue = parsed.reduce((sum, row) => sum + row.value, 0)
+  if(totalValue<=0) throw Error("Check the total portfolio value before importing.")
+  const totalInvestment = parsed.reduce((sum, row) => sum + row.investmentAmount, 0)
+  const totalPnl = parsed.reduce((sum, row) => sum + row.unrealisedPnl, 0)
   const usdExposure = parsed.filter(row => row.currency === 'USD').reduce((sum, row) => sum + row.value, 0) / totalValue * 100
-  const weightedFee = parsed.reduce((sum, row) => sum + row.value * row.fee, 0) / totalValue
+  const weightedFee = 0
   const largest = [...parsed].sort((a, b) => b.value - a.value).slice(0, 2).reduce((sum, row) => sum + row.value, 0) / totalValue * 100
-  return { fileName: file.name, holdings: parsed, clients: [...new Set(parsed.map(row => row.clientName))], totalValue, weightedFee, usdExposure, concentration: largest }
+  const allocationMap = new Map<string, number>()
+  parsed.forEach(row => allocationMap.set(row.assetClass, (allocationMap.get(row.assetClass) ?? 0) + row.value))
+  const allocation = [...allocationMap.entries()].map(([label, value]) => ({ label, value: value / totalValue * 100 })).sort((a, b) => b.value - a.value)
+  const warnings = [...new Set(parsed.flatMap(row => row.dataQuality))]
+  return { fileName: file.name, sourceSheet, valuationDate,profile,importProfile:profile,named,reference:sourceRef,sourceRef,report:{name:parsed[0].clientName,account:'',reviewDate:'',previousDate:'',previousValue:'',capital:'',comment:'',rsp:''},facts:[],uploadId:crypto.randomUUID(),settings:parsed.some(h=>h.trade.target)?{...initialSettings,mode:"targets"}:initialSettings,cashInput:"",managedGroup:"Unclassified", holdings: parsed, clients: [...new Set(parsed.map(row => row.clientName))], totalValue, totalInvestment, totalPnl, weightedFee, usdExposure, concentration: largest, allocation, warnings }
 }
 
 function App() {
@@ -107,8 +331,9 @@ function App() {
   const [followupAdded, setFollowupAdded] = useState(false)
   const [importedPortfolio, setImportedPortfolio] = useState<ImportedPortfolio | null>(null)
 
+  const library=useLibrary()
   const nav = [
-    { label: 'Dashboard', icon: LayoutDashboard }, { label: 'Portfolio analysis', icon: PieChart },
+    { label: 'Dashboard', icon: LayoutDashboard }, {label:'Client history', icon:Bell}, { label: 'Portfolio analysis', icon: PieChart },
     { label: 'AI second brain', icon: Sparkles }, { label: 'Proposal builder', icon: FileText }, { label: 'Excel export', icon: FileSpreadsheet }, { label: 'Marketing assistant', icon: Sparkles },
     { label: 'CRM follow-ups', icon: Users }, { label: 'Future integration', icon: Link2 },
   ]
@@ -125,13 +350,15 @@ function App() {
       <div className="sidebar-bottom"><button className="sidebar-link"><Settings2 size={18}/>Settings</button><button className="sidebar-link"><HelpCircle size={18}/>Help centre</button><div className="safe-note"><ShieldCheck size={17}/><span><b>Demo environment</b><small>Synthetic data only</small></span></div></div>
     </aside>
     <main className="main-content">
-      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu/></button><div className="crumb"><span>Workspace</span><ArrowRight size={14}/><b>{page}</b></div><div className="top-actions"><div className="search"><Search size={16}/><input placeholder="Search clients or actions" /></div><button className="icon-button"><Bell size={18}/><em></em></button><div className="top-avatar">AL</div></div></header>
+      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu/></button><div className="crumb"><span>Workspace</span><ArrowRight size={14}/><b>{page}</b></div><div className="top-actions"><div className="search"><Search size={16}/><input placeholder="Search clients or actions" /></div><button className="icon-button" aria-label={'Client alerts '+library.unread.length} onClick={()=>go('Client history')}><Bell size={18}/>{!!library.unread.length&&<em/>}</button><div className="top-avatar">AL</div></div></header>
       <div className="page-wrap">
+        {page==='Client history'&&<HistoryPage library={library} go={go} open={r=>{setImportedPortfolio({...structuredClone(r.portfolio),sourceRef:r.ref,uploadId:crypto.randomUUID()});go('Excel export')}}/>}
+        {page==='Dashboard'&&<div className="history-banner"><b>{library.error|| (library.loaded?library.latest.length+' saved accounts · '+library.unread.length+' open alerts':'Loading client history…')}</b><button className="button secondary" onClick={()=>go('Client history')}>Review alerts</button></div>}
         {page === 'Dashboard' && <Dashboard go={go} clientList={clientList} setSelectedClient={setSelectedClient} toast={toast} />}
         {page === 'Portfolio analysis' && <Analysis client={selectedClient} clientList={clientList} onSelectClient={setSelectedClient} onAddClient={client => { setClientList(previous => [...previous, client]); setSelectedClient(client) }} go={go} />}
         {page === 'AI second brain' && <SecondBrain client={selectedClient} clientList={clientList} onSelectClient={setSelectedClient} onAddClient={client => { setClientList(previous => [...previous, client]); setSelectedClient(client) }} go={go} toast={toast} />}
         {page === 'Proposal builder' && <ProposalBuilder ready={proposalsReady} setReady={setProposalsReady} proposal={proposal} setProposal={setProposal} approved={approved} setApproved={setApproved} toast={toast} current={current} />}
-        {page === 'Excel export' && <ExcelExporter toast={toast} />}
+        {page === 'Excel export' && <ExcelPortfolio library={library} clientList={clientList} imported={importedPortfolio} setImported={setImportedPortfolio} go={go} toast={toast} />}
         {page === 'Marketing assistant' && <Marketing generated={marketing} setGenerated={setMarketing} toast={toast} />}
         {page === 'CRM follow-ups' && <CRM summary={summary} setSummary={setSummary} added={followupAdded} setAdded={setFollowupAdded} toast={toast} />}
         {page === 'Future integration' && <Integration />}
@@ -143,7 +370,7 @@ function App() {
 
 function PageTitle({ eyebrow, title, desc, action }: { eyebrow: string; title: string; desc: string; action?: React.ReactNode }) { return <div className="page-title"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{desc}</p></div>{action}</div> }
 function Dashboard({ go, clientList, setSelectedClient, toast }: { go: (s:string)=>void; clientList: Client[]; setSelectedClient:(c:Client)=>void; toast:(s:string)=>void }) {
-  return <><PageTitle eyebrow="Tuesday, 21 May 2024" title="Good morning, Alex" desc="Here’s a clear view of your advisory work today." action={<button className="button primary" onClick={() => go('Portfolio analysis')}><Plus size={17}/>New analysis</button>} />
+  return <><PageTitle eyebrow="Demo workspace" title="Sample dashboard" desc="Illustrative accounts only. Open Client history for saved portfolios and alerts." action={<button className="button primary" onClick={() => go('Portfolio analysis')}><Plus size={17}/>New analysis</button>} />
     <div className="hero-banner"><div><span className="pill mint"><Sparkles size={13}/>Workbench insight</span><h2>Make every client conversation<br/><i>more purposeful.</i></h2><p>Turn portfolio data into a clear, review-ready next step in minutes.</p><button className="text-button" onClick={() => go('Portfolio analysis')}>Open Melissa’s analysis <ArrowRight size={16}/></button></div><div className="hero-art"><div className="art-ring ring-one"></div><div className="art-ring ring-two"></div><div className="art-card"><span>PORTFOLIO HEALTH</span><b>72</b><small>Good foundation</small></div></div></div>
     <div className="metric-grid"><Metric label="Total clients" value="28" foot="4 added this quarter" icon={Users} tone="purple" /><Metric label="Assets represented" value="S$12.4m" foot="↑ 8.2% since Jan" icon={WalletCards} tone="green" /><Metric label="Reviews due" value="6" foot="2 due this week" icon={CalendarDays} tone="orange" /><Metric label="Follow-ups due" value="9" foot="3 overdue" icon={ClipboardCheck} tone="red" /></div>
     <div className="two-col"><section className="card"><div className="section-head"><div><h3>Clients needing attention</h3><p>Priority actions across your book</p></div><button className="link-button" onClick={() => go('CRM follow-ups')}>View all <ArrowRight size={15}/></button></div><div className="client-list">{clientList.map((client) => <button className="client-row" key={client.id} onClick={() => {setSelectedClient(client); go('Portfolio analysis')}}><div className="avatar" style={{background: client.color}}>{client.initials}</div><div className="client-main"><b>{client.name}</b><span>{client.risk} · {money(client.value)}</span></div><div className="client-meta"><span className={client.warning ? 'status amber' : 'status green'}>{client.warning ? 'Review due' : 'On track'}</span><small>{client.review}</small></div><ArrowRight size={16} className="row-arrow"/></button>)}</div></section><section className="card activity-card"><div className="section-head"><div><h3>Recent activity</h3><p>Your latest workspace updates</p></div><button className="more"><MoreHorizontal size={19}/></button></div><div className="activity-list"><ActivityItem icon={Check} tone="green" text="Balanced proposal approved" by="You · Melissa Tan" time="12 min ago"/><ActivityItem icon={FileText} tone="purple" text="Portfolio analysis completed" by="You · Jason Lim" time="1 hr ago"/><ActivityItem icon={MessageCircle} tone="orange" text="Follow-up note added" by="You · Priya Nair" time="Yesterday"/><ActivityItem icon={Sparkles} tone="blue" text="Marketing content generated" by="You" time="Yesterday"/></div></section></div>
@@ -317,53 +544,95 @@ function ExcelExporter({ toast }: { toast: (message: string) => void }) {
   </>
 }
 
-function ExcelPortfolio({ imported, setImported, go, toast }: { imported: ImportedPortfolio | null; setImported: (value: ImportedPortfolio | null) => void; go: (page: string) => void; toast: (message: string) => void }) {
+function ExcelPortfolio({ library,clientList, imported, setImported, go, toast }: { library:Library,clientList:Client[]; imported: ImportedPortfolio | null; setImported: (value: ImportedPortfolio | null) => void; go: (page: string) => void; toast: (message: string) => void }) {
+  const [reading,setReading]=useState(false)
+  const market=usePrices(imported?.holdings,imported?.valuationDate??'')
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState('')
+  const [sampleDate, setSampleDate] = useState('2027-01-14')
   const handleFile = async (file?: File) => {
     if (!file) return
     setError('')
     if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { setError('Please choose an Excel workbook (.xlsx, .xls) or CSV file.'); return }
-    try { const result = await parseExcelFile(file); setImported(result); toast(`${result.holdings.length} holdings imported from ${file.name}`) }
+    try { const result = await parseExcelFile(file); setReading(false); setImported(result.sourceRef?bindReview(result,result.sourceRef,library.reviews):result); toast(`${result.holdings.length} holdings imported from ${file.name}`) }
     catch (err) { setError(err instanceof Error ? err.message : 'Unable to read this workbook.') }
   }
   const exportCsv = () => {
     if (!imported) return
-    const worksheet = XLSX.utils.json_to_sheet(imported.holdings.map(row => ({ 'Client Name': row.clientName, Holding: row.holding, 'Asset Class': row.assetClass, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, Fee: row.fee })))
+    const worksheet = XLSX.utils.json_to_sheet(applyPlan(trades).map(row => ({ 'Client Name': row.clientName, 'Product Name': row.holding, 'Product Type': row.productType, 'Payment Method': row.paymentMethod, 'Asset Allocation': row.assetClass, 'Geographical Allocation': row.geography, Quantity: row.quantity, 'Investment Amount': row.investmentAmount, 'Portfolio Weight (%)': row.value/trades.total*100, 'Current Value': row.value, Currency: row.currency, 'Unrealised P/L': row.unrealisedPnl, 'Unrealised P/L (%)': row.unrealisedPnlPct, 'Dividend Mode': row.dividendMode, 'Dividend Frequency': row.dividendFrequency, 'Dividend Amount': row.dividendAmount, 'Adviser Note': row.adviserNote })))
     const csv = XLSX.utils.sheet_to_csv(worksheet)
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${imported.fileName.replace(/\.[^.]+$/, '')}-analysis.csv`; anchor.click(); URL.revokeObjectURL(url)
     toast('Analysis CSV downloaded')
   }
-  const exportExcel = () => {
-    if (!imported) return
-    const summary = [
-      ['iFAST Adviser Workbench — Portfolio export'],
-      ['Source file', imported.fileName],
-      ['Exported', new Date().toLocaleString('en-SG')],
-      [],
-      ['Metric', 'Value'],
-      ['Portfolio value', imported.totalValue],
-      ['Weighted fee (%)', Number(imported.weightedFee.toFixed(2))],
-      ['USD exposure (%)', Number(imported.usdExposure.toFixed(2))],
-      ['Top 2 concentration (%)', Number(imported.concentration.toFixed(2))],
-      ['Clients detected', imported.clients.length],
-      [],
-      ['Note', 'Synthetic/demo export. Review figures and suitability before client use.']
-    ]
-    const holdingsSheet = XLSX.utils.json_to_sheet(imported.holdings.map(row => ({ 'Client Name': row.clientName, Holding: row.holding, 'Asset Class': row.assetClass, 'Market Value': row.value, Currency: row.currency, 'Risk Rating': row.risk, 'Fee (%)': row.fee })))
-    const summarySheet = XLSX.utils.aoa_to_sheet(summary)
-    summarySheet['!cols'] = [{ wch: 30 }, { wch: 72 }]
-    holdingsSheet['!cols'] = [{ wch: 20 }, { wch: 42 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 12 }]
-    const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(workbook, summarySheet, 'Portfolio Summary')
-    XLSX.utils.book_append_sheet(workbook, holdingsSheet, 'Holdings')
-    XLSX.writeFile(workbook, `${imported.fileName.replace(/\.[^.]+$/, '')}-managed.xlsx`)
-    toast('Excel workbook downloaded')
+  const cash=imported?.cashInput.trim()?Number(imported.cashInput.replace(/,/g,'')):null
+  const invalidCash=cash!==null&&(!Number.isFinite(cash)||cash<0||!/^([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\.[0-9]{1,2})?$/.test(imported!.cashInput.trim()))
+  const ready=!!imported?.valuationDate && !invalidCash
+  const earlier=imported&&imported.reference?baseline(library.reviews,imported.reference,imported.valuationDate):undefined
+  const prior=earlier&&imported&&cleanName(earlier.name)===cleanName(imported.report.name)&&(!imported.named||cleanName(imported.clients[0])===cleanName(earlier.name))?earlier:undefined
+  const drafts=useDrafts(market,ready&&imported?imported.totalValue+(cash||0):0)
+  const rates=useRates(market.items.map(x=>x.q?.currency||''),market.date)
+  const findings=imported?evaluate(imported.facts,imported.holdings,market.date,imported.profile,imported.totalValue+(cash||0)):[]
+  const enriched=(imported?.holdings??[]).map((h,i)=>({...h,fact:findings[i]}))
+  const allocation=imported?allocate(enriched,ready?cash??0:NaN,imported.profile,imported.settings.reserve,imported.managedGroup,
+    Object.fromEntries(market.items.map(m=>{
+      const result=drafts.byIndex.get(m.i)?.result
+      return [m.i,{status:m.status,action:result?.action,date:result?.article?.date,title:result?.article?.title}]
+    }))):null
+  const assisted=imported?.settings.mode==='assisted'
+  const approved=assisted?allocation?.data:undefined
+  const plannedRows=approved?approved.entries.map(x=>({...x.h,trade:{...x.h.trade,target:x.fixed&&!x.manual?'':String(Number(x.target.toFixed(8))),basis:x.reason,override:x.override}})):enriched
+  const trades=plan(plannedRows,ready?cash??0:NaN,imported?.settings??initialSettings,quotes(market,drafts),rates,market.date,
+    approved?Math.round(approved.total*approved.cashTarget)/100:0)
+  if(assisted&&(!approved||approved.blocked||drafts.pending))trades.problems.push('Wait for research or resolve the allocation inputs before exporting assisted targets.')
+  const exportExcel = async () => {
+    if (!imported||!ready||trades.problems.length) return
+    try {
+      const {makeReview}=await import('./review')
+      const book=makeReview(applyPlan(trades),imported.valuationDate,cash,imported.managedGroup)
+      if(prior)appendComparison(book,prior,imported,trades.total,trades.cash)
+      exportFacts(book,imported.facts,imported.holdings,market.date,findings)
+      if(allocation?.data)exportAllocation(book,allocation.data,assisted,market.date)
+      exportPlan(book,trades)
+      appendPrices(book,market)
+      appendResearch(book,drafts,imported.valuationDate)
+      const bytes=await book.xlsx.writeBuffer()
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+      const anchor=document.createElement('a')
+      anchor.href=url
+      anchor.download=imported.fileName.replace(/\.[^.]+$/,'')+'-'+dateLabel(imported.valuationDate)+'.xlsx'
+      anchor.click()
+      setTimeout(()=>URL.revokeObjectURL(url),30000)
+      toast('Formatted review downloaded')
+    } catch {setError('Unable to generate the review workbook. Check the input file and try again.')}
   }
   return <><PageTitle eyebrow="Portfolio data manager" title="Manage an Excel portfolio" desc="Import a workbook locally, inspect the data and use the metrics in your adviser workflow." action={<span className="pill mint"><ShieldCheck size={14}/>Private browser import</span>} />
-    <div className="excel-note"><FileSpreadsheet size={18}/><span><b>Your workbook stays on this device.</b> The demo parses Excel in your browser and does not upload client data to a server.</span></div>
-    {!imported ? <div className={`upload-card card ${isDragging ? 'dragging' : ''}`} onDragOver={e => {e.preventDefault(); setIsDragging(true)}} onDragLeave={() => setIsDragging(false)} onDrop={e => {e.preventDefault(); setIsDragging(false); void handleFile(e.dataTransfer.files[0])}}><div className="upload-icon"><FileSpreadsheet size={26}/></div><h2>Drop your portfolio workbook here</h2><p>Upload a single `.xlsx`, `.xls` or `.csv` file. We’ll read the first worksheet and map common portfolio column names.</p><label className="button primary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={16}/>Choose Excel file</label><div className="accepted"><span>Expected columns</span><b>Client Name</b><b>Holding</b><b>Market Value</b><b>Currency</b><b>Risk Rating</b><b>Fee</b></div>{error && <div className="upload-error"><AlertTriangle size={15}/>{error}</div>}</div> : <><div className="imported-header card"><div className="file-badge"><FileSpreadsheet size={20}/></div><div><h3>{imported.fileName}</h3><p>{imported.holdings.length} holdings · {imported.clients.length} client{imported.clients.length === 1 ? '' : 's'} detected · imported locally</p></div><div className="imported-actions"><label className="button secondary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={15}/>Replace file</label><button className="button primary" onClick={exportExcel}><FileSpreadsheet size={15}/>Export Excel</button><button className="button secondary" onClick={exportCsv}><Download size={15}/>Export CSV</button><button className="more" onClick={() => setImported(null)} title="Clear import"><X size={18}/></button></div></div><div className="metric-grid"><Metric label="Portfolio value" value={money(imported.totalValue)} foot="Imported market value" icon={WalletCards} tone="green"/><Metric label="Weighted fee" value={`${imported.weightedFee.toFixed(2)}%`} foot="Value-weighted estimate" icon={Gauge} tone="purple"/><Metric label="USD exposure" value={`${imported.usdExposure.toFixed(0)}%`} foot="Of imported holdings" icon={BarChart3} tone="orange"/><Metric label="Concentration" value={`${imported.concentration.toFixed(0)}%`} foot="Top 2 holdings" icon={AlertTriangle} tone="red"/></div><div className="excel-grid"><section className="card"><div className="section-head"><div><h3>Imported holdings</h3><p>Review the mapped rows before using them in a proposal.</p></div><span className="pill gray">Read-only preview</span></div><div className="table-wrap"><table><thead><tr><th>Client</th><th>Holding</th><th>Asset class</th><th>Market value</th><th>Currency</th><th>Risk</th><th>Fee</th></tr></thead><tbody>{imported.holdings.map((row, index) => <tr key={`${row.holding}-${index}`}><td>{row.clientName}</td><td><b>{row.holding}</b></td><td>{row.assetClass}</td><td>{money(row.value)}</td><td>{row.currency}</td><td>{row.risk}/6</td><td>{row.fee.toFixed(2)}%</td></tr>)}</tbody></table></div></section><aside className="card import-next"><div className="section-head"><div><h3>Next steps</h3><p>Use the imported data safely</p></div><Sparkles size={19} className="muted"/></div><div className="next-step"><span>01</span><div><b>Check mapped rows</b><p>Confirm names, currencies and values match your source workbook.</p></div></div><div className="next-step"><span>02</span><div><b>Export a review copy</b><p>Download a workbook with summary and holdings tabs.</p></div></div><button className="button primary full" onClick={exportExcel}><FileSpreadsheet size={16}/>Export Excel workbook</button><small className="form-note"><LockKeyhole size={13}/>No trades or external sync are performed.</small></aside></div></>}
+    <div className="excel-note"><FileSpreadsheet size={18}/><span><b>Your workbook stays on this device.</b> The app formats Holdings locally. Optional Holdings columns: Risk Profile, Investment Objective and Horizon Years. Only stock and ETF symbols or public search terms and date ranges go to Yahoo Finance and Google News. Apple Intelligence analyses prices and weights locally. Confirm the valuation date and any additional cash before downloading.</span></div>
+    {!imported ? <><div className={`upload-card card ${isDragging ? 'dragging' : ''}`} onDragOver={e => {e.preventDefault(); setIsDragging(true)}} onDragLeave={() => setIsDragging(false)} onDrop={e => {e.preventDefault(); setIsDragging(false); void handleFile(e.dataTransfer.files[0])}}><div className="upload-icon"><FileSpreadsheet size={26}/></div><h2>Drop your iFAST workbook here</h2><p>Upload an `.xlsx`, `.xls` or `.csv` file. The app reads Holdings first, then prepares a dated review with formulas and highlights.</p><label className="button primary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={16}/>Choose Excel file</label><div className="accepted"><span>Mapped fields</span><b>Product Name</b><b>Current Value</b><b>Asset Allocation</b><b>Geography</b><b>Dividend</b><b>Adviser Notes</b></div>{error && <div className="upload-error"><AlertTriangle size={15}/>{error}</div>}</div><div className="card sample-generator"><div className="section-head"><div><h3>Need a test file?</h3><p>Generate random iFAST-style holdings with any valuation date.</p></div><Sparkles size={19} className="muted"/></div><div className="form-row"><label>Test valuation date<input type="date" value={sampleDate} onChange={event => setSampleDate(event.target.value)} /></label><div className="add-client-actions"><button className="button secondary" onClick={() => { downloadSampleWorkbook(sampleDate); toast(`Sample workbook generated for ${sampleDateLabel(sampleDate)}`) }}><Download size={15}/>Generate sample workbook</button></div></div><small className="form-note"><LockKeyhole size={13}/>Synthetic data only · safe for testing</small></div></> : <><div className="imported-header card"><div className="file-badge"><FileSpreadsheet size={20}/></div><div><h3>{imported.fileName}</h3><p>{imported.holdings.length} holdings · {imported.clients.length} client{imported.clients.length === 1 ? '' : 's'} detected · sheet: {imported.sourceSheet} · {imported.valuationDate}</p></div><div className="imported-actions"><label className="button secondary upload-button"><input type="file" accept=".xlsx,.xls,.csv" onChange={e => void handleFile(e.target.files?.[0])}/><Download size={15}/>Replace file</label><button className="button primary" disabled={reading||!ready||!!trades.problems.length} onClick={exportExcel}><FileSpreadsheet size={15}/>{drafts.pending?'Export partial review':'Export '+(ready?dateLabel(imported.valuationDate):'')+' Excel'}</button><button className="button secondary" disabled={reading||!ready||!!trades.problems.length} onClick={exportCsv}><Download size={15}/>Export CSV</button><button className="more" onClick={() => setImported(null)} title="Clear import"><X size={18}/></button></div></div><section className="card review-controls">
+      <label>Valuation date<input type="date" value={imported.valuationDate} onChange={e=>setImported({...imported,valuationDate:e.target.value,holdings:imported.holdings.map(h=>({...h,trade:{...h.trade,limit:''}}))})}/></label>
+      <label>Additional cash & Auto-Sweep (SGD)<input inputMode="decimal" placeholder="Excluded unless entered" value={imported.cashInput} onChange={e=>setImported({...imported,cashInput:e.target.value})}/></label>
+      {imported.holdings.some(h=>h.productType==='DPMS'&&['-','Other'].includes(h.assetClass))&&
+        <label>Unclassified DPMS<select value={imported.managedGroup} onChange={e=>setImported({...imported,managedGroup:e.target.value})}>
+        <option value="Unclassified">Keep separate</option><option value="Equity">Count as equity</option><option value="Income">Count as income</option></select></label>}
+      <div><b>{ready?dateLabel(imported.valuationDate)+' · '+(imported.totalValue+(cash||0)).toLocaleString('en-SG',{style:'currency',currency:'SGD'}):'Check date and cash amount'}</b><br/>Review total including additional cash</div>
+      <small>Confirm the date (defaults to today for Holdings). Enter only cash outside this sheet. Metrics below cover imported investments only. Use Review inputs in Excel to classify unallocated investments and enter historical figures.</small>
+      {error&&<strong role="alert">{error}</strong>}
+    </section>
+    <SavePanel key={'save'+imported.uploadId} library={library} p={imported} set={setImported} model={trades} disabled={reading||!ready||!!trades.problems.length||!!drafts.pending} go={go}/>
+    <WordPanel key={'word'+imported.uploadId} data={{fields:prior?{...imported.report,previousDate:prior.date,previousValue:String(prior.total)}:imported.report,model:trades,managed:imported.managedGroup,profile:imported.profile,news:drafts.items}}
+      linked={!!prior} change={report=>setImported({...imported,report:prior?{...report,previousDate:'',previousValue:''}:report})}
+      busy={reading?'Reading factsheets…':!ready?'Check the valuation date and cash balance.':drafts.pending?'Waiting for '+drafts.pending+' price or research checks…':trades.problems[0]||''}/>
+    <Factsheets key={imported.uploadId} rows={imported.holdings} facts={imported.facts} date={market.date} findings={findings} onBusy={setReading}
+      change={facts=>setImported({...imported,facts})}/>
+    <AllocationPanel clients={clientList} result={allocation} profile={imported.profile} pending={drafts.pending} active={assisted}
+      change={profile=>setImported({...imported,profile,holdings:profile.client!==imported.profile.client||profile.keep!==imported.profile.keep?imported.holdings.map(h=>({...h,assistedTarget:undefined})):imported.holdings,settings:assisted?{...imported.settings,mode:'targets'}:imported.settings})}
+      enable={()=>setImported({...imported,settings:{...imported.settings,mode:assisted?'targets':'assisted'}})}/>
+    <Trades model={trades} configure={settings=>setImported({...imported,settings})} edit={(i,trade)=>setImported({...imported,holdings:imported.holdings.map((h,j)=>i===j?(assisted&&trade.target!==undefined?{...h,assistedTarget:trade.target}:{...h,trade:assisted?{...h.trade,...trade}:trade}):h)})}/>
+    <Recommendations model={drafts} onChange={(i,row)=>setImported({...imported,holdings:imported.holdings.map((h,j)=>i===j?row:h)})}/>
+    <Prices model={market} edit={(i,symbol)=>setImported({...imported,holdings:imported.holdings.map((h,j)=>i===j?{...h,symbol,trade:{...h.trade,lot:"",limit:""}}:h)})}/>
+    <div className="metric-grid"><Metric label="Portfolio value" value={money(imported.totalValue)} foot="Imported current value" icon={WalletCards} tone="green"/><Metric label="Unrealised P/L" value={money(imported.totalPnl)} foot="Across mapped holdings" icon={Activity} tone={imported.totalPnl >= 0 ? 'green' : 'red'}/><Metric label="USD exposure" value={`${imported.usdExposure.toFixed(0)}%`} foot="Of imported holdings" icon={BarChart3} tone="orange"/><Metric label="Concentration" value={`${imported.concentration.toFixed(0)}%`} foot="Top 2 holdings" icon={AlertTriangle} tone="red"/></div><div className="excel-grid"><section className="card"><div className="section-head"><div><h3>Mapped holdings</h3><p>Review the rows before exporting the client report.</p></div><span className="pill gray">{imported.warnings.length ? `${imported.warnings.length} warning${imported.warnings.length === 1 ? '' : 's'}` : 'Ready for review'}</span></div><div className="table-wrap"><table><thead><tr><th>Product</th><th>Type</th><th>Asset / geography</th><th>Current value</th><th>P/L</th><th>Dividend</th><th>Weight</th><th>Action / highlight</th></tr></thead><tbody>{imported.holdings.map((row, index) => <tr className={"review-"+(row.highlight||row.productType)} key={`${row.holding}-${index}`}><td><b>{row.holding}</b></td><td>{row.productType}</td><td>{row.assetClass} · {row.geography}</td><td>{money(row.value)}</td><td className={row.unrealisedPnl >= 0 ? 'positive' : 'negative'}>{money(row.unrealisedPnl)}<br/><small>{row.unrealisedPnlPct.toFixed(2)}%</small></td><td>{row.dividendAmount ? `${row.dividendAmount.toFixed(2)} · ${row.dividendFrequency}` : '-'}</td><td>{ready?(row.value/(imported.totalValue+(cash||0))*100).toFixed(2)+'%':'—'}</td>
+      <td className="review-edit"><textarea aria-label={'Action for '+row.holding} placeholder={trades.items[index]?.text||"Optional adviser note"} value={row.adviserNote} onChange={e=>setImported({...imported,holdings:imported.holdings.map(h=>h===row?{...h,adviserNote:e.target.value,highlight:e.target.value?'Action':''}:h)})}/>
+      <select aria-label={'Highlight for '+row.holding} value={row.highlight} onChange={e=>setImported({...imported,holdings:imported.holdings.map(h=>h===row?{...h,highlight:e.target.value}:h)})}><option value="">Default</option><option>Action</option><option>Income</option></select></td></tr>)}</tbody></table></div></section><aside className="card import-next"><div className="section-head"><div><h3>Agent review</h3><p>Transparent, adviser-controlled output</p></div><Sparkles size={19} className="muted"/></div><div className="next-step"><span>01</span><div><b>Mapped from {imported.sourceSheet}</b><p>Product, allocation, value, P/L, dividends and adviser notes are preserved.</p></div></div><div className="next-step"><span>02</span><div><b>Check data quality</b><p>{imported.warnings.length ? imported.warnings.join('; ') : 'No missing required values detected.'}</p></div></div><div className="next-step"><span>03</span><div><b>Export the review copy</b><p>Includes the dated review, Review inputs, Trade plan, Price check and Research sheets. Wait for research to finish before exporting. No trades or external sync are performed.</p></div></div><button className="button primary full" disabled={reading||!ready||!!trades.problems.length} onClick={exportExcel}><FileSpreadsheet size={16}/>{drafts.pending?'Export partial review':'Export '+(ready?dateLabel(imported.valuationDate):'')+' Excel'}</button><small className="form-note"><LockKeyhole size={13}/>Research and recommendations require adviser approval.</small></aside></div></>}
   </>
 }
 

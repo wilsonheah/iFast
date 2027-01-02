@@ -1,0 +1,17 @@
+.allocation-panel{min-width:0;overflow:hidden;padding:22px;margin:18px 0}
+.alloc-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.allocation-panel h2{font-size:21px;margin:4px 0}
+.allocation-panel small,.allocation-panel p{display:block;font-size:13px;color:#52677b;line-height:1.55;margin:8px 0}
+.alloc-fields,.alloc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:14px 0}
+.alloc-fields label{display:grid;gap:6px;font-size:12px;font-weight:600}
+.alloc-fields input,.alloc-fields select{border-radius:8px;background:white;padding:10px;color:#12354b;border:1px solid #ccdadf;min-width:0;width:100%}
+.alloc-grid>div{border:1px solid #dbe8e9;border-radius:12px;padding:8px 14px 16px}
+.alloc-grid b{font-size:16px}
+.alloc-meter{height:5px;background:#edf1f4;margin-top:12px}
+.alloc-meter i{display:block;height:100%;background:#008574}
+.alloc-table{max-height:400px;overflow:auto;margin-top:14px}
+.alloc-table td{white-space:normal;font-size:13px;line-height:1.45}
+.alloc-table th{position:sticky;top:0;background:#f1f6f9}
+.alloc-table td:last-child{min-width:270px}
+.allocation-panel summary{font-size:13px;color:#086852;cursor:pointer}
+.allocation-panel .alloc-warn,.allocation-panel [role=alert]{color:#914314}

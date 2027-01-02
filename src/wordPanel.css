@@ -1,0 +1,10 @@
+.word-export{margin:16px 0;padding:22px}
+.word-export header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.word-export h2{margin:5px 0;font-size:21px}
+.word-export small,.word-export p{font-size:13px;line-height:1.5;color:#52677b;margin:8px 0}
+.word-export summary,.word-export p[role=status]{color:#076858;font-size:13px;font-weight:600}
+.word-export summary{cursor:pointer}
+.word-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin:16px 0}
+.word-fields label{display:grid;gap:6px;font-weight:600;font-size:13px}
+.word-fields input,.word-fields textarea{padding:9px;border:1px solid #cddde2;border-radius:8px;color:#15354e;background:white;min-width:0;font:inherit;font-weight:400}
+.word-fields textarea{min-height:84px;resize:vertical}
